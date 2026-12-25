@@ -5,8 +5,14 @@
 <h1 align="center">Mac Cleaner</h1>
 
 <p align="center">
-  Frees up disk space on a Mac: caches, old downloads, forgotten files, leftovers of deleted apps and developer tools.<br>
-  It scans first, shows a checklist, and removes only what you check.
+  <b>Get your disk space back. You decide what goes.</b><br>
+  Mac Cleaner finds caches, forgotten downloads and leftovers of deleted apps,<br>
+  shows them in a clear checklist, and removes only what you check.
+</p>
+
+<p align="center">
+  <a href="https://github.com/vascabarkapa/mac-cleaner/releases/latest"><b>Download for free</b></a><br>
+  <sub>macOS 13 or later · Apple silicon and Intel</sub>
 </p>
 
 <p align="center">
@@ -20,114 +26,81 @@
   </picture>
 </p>
 
+## Why Mac Cleaner
+
+- **You see everything first.** The scan deletes nothing. You get a list with sizes and choose from it.
+- **Safe from the start.** Only things that apps recreate, and the Trash, are checked for you. Everything else is off until you turn it on.
+- **Your files can come back.** Old downloads, large files and screenshots move to the Trash instead of being deleted.
+- **No ads, no account, no tracking.**
+
+## What it finds
+
+| | Checked for you | What happens |
+| --- | :---: | --- |
+| **Browser caches** from Safari, Chrome, Firefox, Edge, Brave, Arc, Opera and Vivaldi | ✓ | Deleted |
+| **App caches and logs**, including Slack, Discord, Teams, Notion and Adobe video apps | ✓ | Deleted |
+| **The Trash** | ✓ | Emptied for good |
+| **Developer caches** from Homebrew, npm, Xcode and others | ✓ | Deleted |
+| **Spotify** cache and offline songs | | Deleted |
+| **Old iPhone and iPad updates** | | Deleted |
+| **Larger developer leftovers**, such as unused Docker images and packages of old projects | | Deleted |
+| **Large files** you have not opened for 6 months | | Moved to the Trash |
+| **Old downloads and installers** | | Moved to the Trash |
+| **Old screenshots** and screen recordings | | Moved to the Trash |
+| **Data of deleted apps** | | Moved to the Trash |
+
+It also points out apps you have not opened for 6 months, macOS installers, iPhone backups, and attachments in Mail and Messages. You see how much space they take and decide yourself; Mac Cleaner never deletes them.
+
+## What stays safe
+
+- Photos and music libraries, Mail, Messages and iPhone backups
+- Browser bookmarks, passwords, history and cookies
+- Chats and settings of your apps
+- Apps that are open: their caches are skipped
+- Your own files, unless you choose them
+
+## How it works
+
+1. Click **Scan**.
+2. Look through the list. Uncheck what you want to keep, or click **Choose** to pick single files and apps.
+3. Click **Clean**. If you checked anything that was off, Mac Cleaner asks once more.
+
 ## Install
 
-It needs macOS 13 or later and runs on Apple silicon and Intel. Choose one of the two ways.
+### The quick way
 
-### With one command
-
-Paste this into Terminal. It downloads the latest release, puts Mac Cleaner in Applications and opens it. Run it again to update.
+Open Terminal, paste this and press Return. Mac Cleaner lands in Applications and opens. Run it again whenever you want to update.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/vascabarkapa/mac-cleaner/main/install.sh | bash
 ```
 
-The app opens right away, because macOS only checks apps that were downloaded with a browser. That also means Apple's check is skipped, so read [install.sh](install.sh) first if you want to know what it does.
+### With a download
 
-### With the zip
-
-1. Download `Mac-Cleaner-<version>.zip` from the [latest release](https://github.com/vascabarkapa/mac-cleaner/releases/latest) and unzip it.
+1. Download the zip from the [latest release](https://github.com/vascabarkapa/mac-cleaner/releases/latest) and unzip it.
 2. Drag **Mac Cleaner** to Applications and open it.
-3. macOS blocks the first launch, because the app is not notarized by Apple. Close the message, go to System Settings → Privacy & Security, scroll down and click **Open Anyway**.
+3. macOS blocks the first launch. Close the message, go to System Settings → Privacy & Security, scroll down and click **Open Anyway**.
 
-### Full Disk Access (recommended)
+### Let it see everything
 
-Without it, macOS hides the Trash, the caches of App Store apps, and the size of Mail and Messages attachments from the app. Turn it on in System Settings → Privacy & Security → Full Disk Access. You may have to do this again after an update.
+Turn on Mac Cleaner in System Settings → Privacy & Security → **Full Disk Access**. Without it, macOS hides the Trash and the caches of App Store apps. You may have to turn it on again after an update.
 
-### Build it yourself
+## Questions
 
-You need the Xcode Command Line Tools (`xcode-select --install`). Full Xcode is not required.
+**Why does macOS block the first launch?**<br>
+Mac Cleaner is not notarized, which means Apple has not checked it. macOS warns about every such app that you download with a browser. The Terminal command does not trigger the warning, but Apple has not checked that copy either.
 
-```bash
-git clone https://github.com/vascabarkapa/mac-cleaner.git
-cd mac-cleaner
-bash build.sh
-```
+**Can I undo a cleaning?**<br>
+What moved to the Trash can be put back until you empty it. Caches and everything else marked "Deleted" are gone, but apps create new caches as you use them.
 
-Then drag `build/Mac Cleaner.app` to Applications.
+**Do my files also disappear from iCloud?**<br>
+If a folder syncs with iCloud Drive, a file you move to the Trash also disappears from your other devices. Put it back from the Trash and it returns.
 
-## Use
+**Why is an app missing from the list?**<br>
+Open apps are left out. Quit the app and scan again.
 
-1. **Scan** looks for things to clean. It does not delete anything.
-2. Uncheck what you want to keep. **Choose** opens an item, so you can pick single files, folders or apps.
-3. **Clean** removes what is checked. If you checked anything that is off at the start, the app asks once more.
+**Why does the free space not change right away?**<br>
+macOS can take a few minutes to show it. Files in the Trash take up space until you empty it.
 
-## What it cleans
-
-**Safe to clean.** Checked at the start and deleted. Apps recreate these when they need them.
-
-| Item | What is in it |
-| --- | --- |
-| Browser caches | Safari, Chrome, Firefox, Edge, Brave, Arc, Opera and Vivaldi |
-| Chat and desktop app caches | Slack, Discord, Teams, Notion, VS Code and other apps built the same way |
-| App caches and logs | Everything else in `~/Library/Caches` and `~/Library/Logs` |
-| Adobe video cache | Premiere Pro and After Effects |
-| Trash | Emptied for good, so uncheck it if you still need something in there |
-| Developer caches | Homebrew, npm, pnpm, Gradle, Cargo, Conda, Turborepo, Xcode DerivedData |
-
-**Optional.** Unchecked at the start and deleted. You may have to download or rebuild these.
-
-| Item | What is in it |
-| --- | --- |
-| Spotify | Cache and songs saved for offline listening |
-| Old iOS and iPadOS updates | Update files that Finder downloaded |
-| Developer tools | `node_modules` of projects untouched for 30+ days, unused Docker images and build cache, folders in `~/.cache`, Go modules, Xcode DeviceSupport, unavailable simulators |
-
-**Your files.** Unchecked at the start. They move to the Trash, so you can put them back.
-
-| Item | What is in it |
-| --- | --- |
-| Large files | 500 MB or more, not changed or opened for 6 months; Pictures and Music are left out |
-| Old downloads | In Downloads for more than 90 days |
-| Installers | `.dmg` and `.pkg` files in Downloads |
-| Old screenshots | Screenshots and screen recordings older than 30 days, on the Desktop or in the folder where you save them |
-| Data of deleted apps | Library folders of apps when no app from the same maker is installed |
-
-If a folder syncs with iCloud Drive, a file you move to the Trash also disappears from your other devices.
-
-**Worth a look.** The app shows the size and opens the place in Finder, but never deletes these: apps not opened for 6 months, macOS installers, iPhone and iPad backups, Mail and Messages attachments, Xcode Archives.
-
-## What it never touches
-
-- Your own files, unless you choose them
-- Photos and music libraries, Mail, Messages and iPhone backups
-- Browser bookmarks, passwords, history and cookies
-- Docker containers and volumes, Xcode Archives
-- `node_modules` of projects changed in the last 30 days
-- Caches of apps that are open
-
-It works only inside your home folder and refuses to run as root.
-
-## Terminal
-
-The script also works without the app:
-
-| Command | What it does |
-| --- | --- |
-| `./mac-cleaner.sh` | Shows what could be cleaned; deletes nothing |
-| `./mac-cleaner.sh --clean` | Cleans, asking first |
-| `./mac-cleaner.sh --clean --yes` | Cleans the safe group without asking, then asks about everything else |
-| `./mac-cleaner.sh --all` | Cleans the safe and optional groups **without asking** and moves installers to the Trash; your other files stay |
-| `--days N` | Counts a project as old after N days instead of 30 |
-
-Every cleaning writes a log to `~/Library/Logs/mac-cleaner/`.
-
-## Project layout
-
-| Path | Contents |
-| --- | --- |
-| `mac-cleaner.sh` | All scanning and deleting |
-| `src/` | The SwiftUI app; it runs the script and shows the checklist |
-| `icon/` | App icon in all sizes |
-| `build.sh` | Builds and signs `build/Mac Cleaner.app` |
-| `install.sh` | Installs the latest release from GitHub |
+**Where can I see what was removed?**<br>
+Every cleaning leaves a log in the `Library/Logs/mac-cleaner` folder in your home folder.
