@@ -20,6 +20,14 @@ swiftc -typecheck -parse-as-library -target arm64-apple-macos13.0 src/*.swift
 
 `build/` and `*.zip` are ignored by git.
 
+### Release
+
+1. Set `CFBundleShortVersionString` in `Info.plist` and raise `CFBundleVersion`. Commit and push.
+2. `bash build.sh --release` builds a universal app and `build/Mac-Cleaner-<version>.zip`.
+3. `gh release create v<version> build/Mac-Cleaner-<version>.zip --title "Mac Cleaner <version>" --notes-file <file>`
+
+The app is signed ad hoc and not notarized, so the notes must explain "Open Anyway".
+
 ## Structure
 
 - `mac-cleaner.sh`: all scanning and deleting. Safety checks belong here, not in the app.

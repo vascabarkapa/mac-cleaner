@@ -21,7 +21,17 @@
 
 ## Install
 
-You need macOS 13 or later and the Xcode Command Line Tools (`xcode-select --install`). Full Xcode is not required.
+1. Download `Mac-Cleaner-<version>.zip` from the [latest release](https://github.com/vascabarkapa/mac-cleaner/releases/latest) and unzip it.
+2. Drag **Mac Cleaner** to Applications and open it.
+3. macOS blocks the first launch, because the app is not notarized by Apple. Close the message, go to System Settings → Privacy & Security, scroll down and click **Open Anyway**.
+
+It needs macOS 13 or later and runs on Apple silicon and Intel.
+
+**Full Disk Access (recommended).** Without it, macOS hides the Trash from the app. Turn it on in System Settings → Privacy & Security → Full Disk Access. You may have to do this again after an update.
+
+### Build it yourself
+
+You need the Xcode Command Line Tools (`xcode-select --install`). Full Xcode is not required.
 
 ```bash
 git clone https://github.com/vascabarkapa/mac-cleaner.git
@@ -30,8 +40,6 @@ bash build.sh
 ```
 
 Then drag `build/Mac Cleaner.app` to Applications.
-
-**Full Disk Access (recommended).** Without it, macOS hides the Trash from the app. Turn it on in System Settings → Privacy & Security → Full Disk Access. Building the app again resets this permission.
 
 ## Use
 
