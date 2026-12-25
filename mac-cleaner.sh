@@ -8,7 +8,9 @@
 #    ./mac-cleaner.sh --clean --yes   safe group without asking; items under
 #                                     "review" are always asked one by one
 #    ./mac-cleaner.sh --all           deletes EVERYTHING the script can clean,
-#                                     without asking (this is what the app uses)
+#                                     without asking
+#    ./mac-cleaner.sh --app           used by the app: lists the items, then
+#                                     waits on stdin for what to delete
 #    --days N                         node_modules only from projects you have
 #                                     not touched for N+ days (default 30)
 #
@@ -35,13 +37,13 @@ fail() { printf '%s\n' "$*" >&2; exit 1; }
 
 # ---------- options ----------
 
-MODE=dry; YES=0; ALL=0; MACHINE=0; NM_DAYS=30
+MODE=dry; YES=0; ALL=0; APP=0; NM_DAYS=30
 while [ $# -gt 0 ]; do
   case "$1" in
     --clean)  MODE=clean ;;
     --yes|-y) YES=1 ;;
     --all)    MODE=clean; YES=1; ALL=1 ;;
-    --machine) MACHINE=1 ;;
+    --app)    MODE=clean; YES=1; APP=1 ;;
     --days)   NM_DAYS="${2:-}"; [ $# -gt 1 ] && shift ;;
     -h|--help)
       awk 'NR>2 && /^#/ { if ($0 ~ /=====/) exit; sub(/^# ?/, ""); print; next } NR>2 { exit }' "$0"
@@ -75,7 +77,11 @@ export PATH
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/mac-cleaner.XXXXXX") || fail "Cannot create a temporary folder."
 trap 'rm -rf "$TMP"' EXIT
-trap 'printf "\n%s\n" "Interrupted." >&2; exit 130' INT TERM
+trap 'kill $(jobs -p) 2>/dev/null; printf "\n%s\n" "Interrupted." >&2; exit 130' INT TERM
+
+# the app sends its selection on stdin; keep it on fd 3 so that no tool can swallow it
+if [ "$APP" -eq 1 ]; then exec 3<&0 </dev/null; fi
+cd "$H" || fail "Cannot open $H."
 
 if [ -t 1 ]; then
   B=$'\033[1m'; G=$'\033[32m'; Y=$'\033[33m'; C=$'\033[36m'; D=$'\033[2m'; N=$'\033[0m'
@@ -87,11 +93,12 @@ fi
 
 human() { awk -v k="${1:-0}" 'BEGIN{if(k<0)k=0;split("KB MB GB TB",u," ");i=1;while(k>=1024&&i<4){k/=1024;i++};printf "%.1f %s",k,u[i]}'; }
 free_kb() { df -k / | awk 'NR==2{print $4}'; }
+plural() { if [ "$1" -eq 1 ]; then printf '1 %s' "$2"; else printf '%s %ss' "$1" "$2"; fi; }
 has() { command -v "$1" >/dev/null 2>&1; }
 tilde() { case "$1" in "$H"/*) printf '~/%s' "${1#"$H"/}" ;; *) printf '%s' "$1" ;; esac; }
 
-# lines for the app (only with --machine)
-emit() { [ "$MACHINE" -eq 1 ] && printf '@%s\n' "$*"; return 0; }
+# tab-separated lines for the app (only with --app)
+emit() { [ "$APP" -eq 1 ] || return 0; local IFS=$TAB; printf '@%s\n' "$*"; }
 
 status()       { emit STATUS "$1"; [ -t 2 ] && printf '\r\033[K%s→ measuring: %s%s' "$D" "$1" "$N" >&2; return 0; }
 clear_status() { [ -t 2 ] && printf '\r\033[K' >&2; return 0; }
@@ -107,11 +114,20 @@ size_kb() {
   echo "$t"
 }
 
-# total size of the paths listed in a file (one per line)
-size_list_kb() {
-  [ -s "$1" ] || { echo 0; return; }
-  tr '\n' '\0' < "$1" | xargs -0 du -sk 2>/dev/null | awk '{s+=$1} END{print s+0}'
+# "kb<TAB>path" for every path listed in a file (one per line), measured by up to 4 jobs
+du_list() {
+  local n i=0 pids=""
+  n=$(grep -c . "$1" 2>/dev/null) || return 0
+  [ "$n" -gt 4 ] && n=4
+  while [ $i -lt "$n" ]; do
+    awk -v n="$n" -v i="$i" 'NR % n == i' "$1" | tr '\n' '\0' | xargs -0 du -sk > "$1.du$i" 2>/dev/null &
+    pids="$pids $!"; i=$((i + 1))
+  done
+  wait $pids
+  cat "$1".du[0-3] 2>/dev/null; rm -f "$1".du[0-3]
 }
+sum_kb() { awk '{s+=$1} END{print s+0}' "$@"; }
+size_list_kb() { du_list "$1" | sum_kb; }
 
 # path must be inside $HOME, with no ".." tricks
 in_home() {
@@ -187,9 +203,11 @@ cache_keep() { case " $CACHE_KEEP " in *" $1 "*) return 0 ;; esac; return 1; }
 
 CNT=0
 reg() {   # reg <id> <group> <kb> <label> <note>
-  [ "${3:-0}" -gt 1024 ] 2>/dev/null || return 0   # ignore < 1 MB
+  [ "${3:-0}" -gt 1024 ] 2>/dev/null || return 1   # ignore < 1 MB
   IT_ID[$CNT]=$1; IT_GRP[$CNT]=$2; IT_KB[$CNT]=$3; IT_LBL[$CNT]=$4; IT_NOTE[$CNT]=$5; IT_SEL[$CNT]=0
+  emit ITEM "$1" "$2" "$3" "$4" "$5"
   CNT=$((CNT + 1))
+  return 0
 }
 manual() {  # informational only – the script does not delete this
   [ "${2:-0}" -gt 1024 ] 2>/dev/null || return 0
@@ -233,48 +251,8 @@ if [ "$NO_FDA" -eq 1 ]; then
   emit WARN fda
 fi
 
-# ---------- 1) safe ----------
-
-status "Trash"
-reg trash 1 "$(size_kb "$H/.Trash")" "Trash" "permanently empties the Trash"
-status "logs"
-reg logs 1 "$(size_kb "$H/Library/Logs")" "Logs (~/Library/Logs)" "logs and app crash reports"
-status "Xcode DerivedData"
-reg derived 1 "$(size_kb "$H/Library/Developer/Xcode/DerivedData")" "Xcode DerivedData" \
-  "Xcode recreates it on the next build"
-
-# tool caches – if inside ~/Library/Caches, subtracted from the "other caches"
-CACHE_SUB=0
-tool() {  # tool <id> <kb> <path> <label> <note>
-  case "$3" in "$H/Library/Caches/"*) CACHE_SUB=$((CACHE_SUB + $2)) ;; esac
-  reg "$1" 1 "$2" "$4" "$5"
-}
-
-if has brew; then
-  status "Homebrew"; p=$(brew --cache 2>/dev/null)
-  tool brew "$(size_kb "$p")" "$p" "Homebrew cache" "brew cleanup --prune=all (also removes old package versions)"
-fi
-status "npm"; p="$H/.npm/_cacache"
-tool npm "$(size_kb "$p")" "$p" "npm cache" "npm cache clean --force"
-if has pnpm; then
-  status "pnpm"; p=$(pnpm store path 2>/dev/null)
-  tool pnpm "$(size_kb "$p")" "$p" "pnpm store (at most)" "pnpm store prune – only removes packages no project uses"
-fi
-status "Gradle"; p="$H/.gradle/caches"
-tool gradle "$(size_kb "$p")" "$p" "Gradle cache" "downloaded again on build; skipped if the Gradle daemon is running"
-status "Cargo"; p="$H/.cargo/registry/cache"
-tool cargo "$(size_kb "$p")" "$p" "Cargo registry cache" "downloaded again on build"
-
-CONDA_BIN=""
-for c in "${CONDA_EXE:-}" "$(command -v conda 2>/dev/null)" \
-         "$H/miniconda3/bin/conda" "$H/anaconda3/bin/conda" "$H/miniforge3/bin/conda" \
-         "$H/mambaforge/bin/conda" "$H/opt/miniconda3/bin/conda" "$H/opt/anaconda3/bin/conda"; do
-  case "$c" in /*) if [ -f "$c" ] && [ -x "$c" ]; then CONDA_BIN=$c; break; fi ;; esac
-done
-if [ -n "$CONDA_BIN" ]; then
-  status "Conda"; p="$(dirname "$(dirname "$CONDA_BIN")")/pkgs"
-  tool conda "$(size_kb "$p")" "$p" "Conda packages (at most)" "conda clean --all – only unused packages and archives"
-fi
+# ---------- what each item covers ----------
+# cur_kb is used twice: for the scan, and after cleaning to see what was really freed
 
 ELECTRON="Slack|Slack/Cache
 Slack|Slack/Code Cache
@@ -286,27 +264,165 @@ Visual Studio Code|Code/CachedData
 Visual Studio Code|Code/CachedExtensionVSIXs
 Cursor|Cursor/Cache
 Cursor|Cursor/CachedData"
-status "Slack / Discord / VS Code"
-kb=0
-while IFS='|' read -r _ sub; do
-  [ -n "$sub" ] && kb=$((kb + $(size_kb "$H/Library/Application Support/$sub")))
-done <<EOF
+
+# electron_kb <all|free|busy>   free = apps that are closed, busy = apps that are open
+electron_kb() {
+  local app sub last="" busy=0 kb=0
+  while IFS='|' read -r app sub; do
+    [ -n "$sub" ] || continue
+    if [ "$1" != all ]; then
+      [ "$app" = "$last" ] || { last=$app; busy=0; app_running "$app" && busy=1; }
+      case "$1$busy" in free1|busy0) continue ;; esac
+    fi
+    kb=$((kb + $(size_kb "$H/Library/Application Support/$sub")))
+  done <<EOF
 $ELECTRON
 EOF
-reg electron 1 "$kb" "Slack / Discord / VS Code / Cursor cache" "apps recreate it; running apps are skipped"
+  echo "$kb"
+}
 
-status "~/Library/Caches"
-for k in $CACHE_KEEP; do CACHE_SUB=$((CACHE_SUB + $(size_kb "$H/Library/Caches/$k"))); done
-reg caches 1 "$(( $(size_kb "$H/Library/Caches") - CACHE_SUB ))" "App caches (~/Library/Caches)" \
-  "apps recreate them; caches of running apps are skipped"
+# folders in ~/Library/Caches covered by "App caches", NUL-separated.
+# Left out: system caches (CACHE_KEEP) and tools that have their own item, such as Homebrew.
+cache_dirs() {   # cache_dirs <all|free|busy>
+  local dir="$H/Library/Caches" nl=$'\n' tools="" busy="" p name is_busy
+  { [ -d "$dir" ] && [ ! -L "$dir" ]; } || return 0
+  tools="$nl$(cat "$TMP/toolcaches" 2>/dev/null)$nl"
+  [ "$1" = all ] || busy="$nl$(cache_skip_names)$nl"
+  while IFS= read -r -d '' p; do
+    name=${p##*/}
+    cache_keep "$name" && continue
+    case "$tools" in *"$nl$name$nl"*) continue ;; esac
+    is_busy=0
+    case "$busy" in *"$nl$name$nl"*) is_busy=1 ;; esac
+    case "$1$is_busy" in free1|busy0) continue ;; esac
+    printf '%s\0' "$p"
+  done < <(find "$dir" -mindepth 1 -maxdepth 1 -print0 2>/dev/null)
+}
+caches_kb() { cache_dirs "$1" | xargs -0 du -sk 2>/dev/null | sum_kb; }
 
-# ---------- one pass over home: node_modules, .turbo, files > 1 GB ----------
+docker_kb() {
+  docker system df --format '{{.Type}}|{{.Reclaimable}}' 2>/dev/null | awk -F'|' '
+    $1=="Images" || $1=="Build Cache" {
+      v=$2; sub(/ .*/, "", v); n=v+0; u=v; gsub(/[0-9.]/, "", u); m=0
+      if (u=="B") m=0.001; else if (u=="kB"||u=="KB") m=1; else if (u=="MB") m=1000
+      else if (u=="GB") m=1000000; else if (u=="TB") m=1000000000
+      s+=n*m
+    }
+    END { printf "%d", s*1000/1024 }'
+}
 
-status "projects and large files in the home folder (may take a while)"
-find "$H" -xdev \( -path "$H/Library" -o -path "$H/.Trash" -o -name '*.app' \
-            -o -name '*.photoslibrary' -o -name '*.musiclibrary' -o -name '*.tvlibrary' \) -prune \
-  -o -type d \( -name node_modules -o -name .turbo \) -prune -print \
-  -o -type f -size +1G -print 2>/dev/null > "$TMP/scan"
+CONDA_BIN=""
+for c in "${CONDA_EXE:-}" "$(command -v conda 2>/dev/null)" \
+         "$H/miniconda3/bin/conda" "$H/anaconda3/bin/conda" "$H/miniforge3/bin/conda" \
+         "$H/mambaforge/bin/conda" "$H/opt/miniconda3/bin/conda" "$H/opt/anaconda3/bin/conda"; do
+  case "$c" in /*) if [ -f "$c" ] && [ -x "$c" ]; then CONDA_BIN=$c; break; fi ;; esac
+done
+
+TOOLS="brew npm pnpm gradle cargo conda gomod"
+tool_path() {
+  local p
+  case "$1" in
+    brew)   has brew && brew --cache 2>/dev/null ;;
+    npm)    echo "$H/.npm/_cacache" ;;
+    pnpm)   has pnpm && pnpm store path 2>/dev/null ;;
+    gradle) echo "$H/.gradle/caches" ;;
+    cargo)  echo "$H/.cargo/registry/cache" ;;
+    conda)  [ -n "$CONDA_BIN" ] && echo "$(dirname "$(dirname "$CONDA_BIN")")/pkgs" ;;
+    gomod)  has go && { p=$(go env GOMODCACHE 2>/dev/null); echo "${p:-$H/go/pkg/mod}"; } ;;
+  esac
+}
+
+SCOPE=all; [ "$APP" -eq 1 ] && SCOPE=free   # the app never counts what it would skip
+cur_kb() {   # cur_kb <id> → current size in KB
+  case "$1" in
+    trash)      size_kb "$H/.Trash" ;;
+    logs)       size_kb "$H/Library/Logs" ;;
+    derived)    size_kb "$H/Library/Developer/Xcode/DerivedData" ;;
+    brew|npm|pnpm|gradle|cargo|conda|gomod) size_kb "$(cat "$TMP/path.$1" 2>/dev/null)" ;;
+    electron)   electron_kb "$SCOPE" ;;
+    caches)     caches_kb "$SCOPE" ;;
+    turbo)      size_list_kb "$TMP/turbo" ;;
+    nodemods)   size_list_kb "$TMP/nm" ;;
+    docker)     docker info >/dev/null 2>&1 && : > "$TMP/docker_ok" && docker_kb ;;
+    dotcache)   cut -f2 "$TMP/dc_sel" > "$TMP/dc_paths"; size_list_kb "$TMP/dc_paths" ;;
+    devsupport) size_kb "$H/Library/Developer/Xcode/iOS DeviceSupport" "$H/Library/Developer/Xcode/watchOS DeviceSupport" ;;
+    sims)       sed "s|^|$H/Library/Developer/CoreSimulator/Devices/|" "$TMP/sims" > "$TMP/sim_paths"; size_list_kb "$TMP/sim_paths" ;;
+    iosupd)     size_kb "$H/Library/iTunes/iPhone Software Updates" "$H/Library/iTunes/iPad Software Updates" ;;
+  esac
+}
+
+# ---------- start all measurements at once ----------
+
+start() { ( cur_kb "$1" > "$TMP/kb.$1" ) & eval "PID_$1=$!"; }
+take() {   # take <id> <group> <label> <note>   waits for the job and lists the item
+  status "$3"
+  eval "wait \$PID_$1" 2>/dev/null
+  reg "$1" "$2" "$(cat "$TMP/kb.$1" 2>/dev/null)" "$3" "$4"
+}
+
+# one pass over home: node_modules, .turbo and (for the terminal report) files > 1 GB
+: > "$TMP/scan"
+if [ "$APP" -eq 1 ]; then
+  find "$H" -xdev \( -path "$H/Library" -o -path "$H/Applications" -o -name '*.app' \
+              -o -name '*.photoslibrary' -o -name '*.musiclibrary' -o -name '*.tvlibrary' \) -prune \
+    -o -type d \( -name node_modules -o -name .turbo \) -prune -print \
+    -o -type d -name '.*' -prune 2>/dev/null > "$TMP/scan" &
+else
+  find "$H" -xdev \( -path "$H/Library" -o -path "$H/.Trash" -o -name '*.app' \
+              -o -name '*.photoslibrary' -o -name '*.musiclibrary' -o -name '*.tvlibrary' \) -prune \
+    -o -type d \( -name node_modules -o -name .turbo \) -prune -print \
+    -o -type f -size +1G -print 2>/dev/null > "$TMP/scan" &
+fi
+PID_scan=$!
+
+: > "$TMP/dotcache"; : > "$TMP/dc_sel"; : > "$TMP/sims"
+if [ -d "$H/.cache" ] && [ ! -L "$H/.cache" ]; then
+  find "$H/.cache" -mindepth 1 -maxdepth 1 -exec du -sk {} + 2>/dev/null | sort -nr > "$TMP/dotcache" &
+fi
+PID_dotcache=$!
+
+status "installed tools"
+pids=""
+for id in $TOOLS; do ( tool_path "$id" > "$TMP/path.$id" ) & pids="$pids $!"; done
+wait $pids
+for id in $TOOLS; do   # tool caches inside ~/Library/Caches are not part of "App caches"
+  p=$(cat "$TMP/path.$id")
+  case "$p" in "$H/Library/Caches/"?*) p=${p#"$H/Library/Caches/"}; printf '%s\n' "${p%%/*}" ;; esac
+done > "$TMP/toolcaches"
+
+HAS_SIMS=0
+# simctl only if simulators exist (otherwise xcrun may open the tools installer)
+if [ -d "$H/Library/Developer/CoreSimulator/Devices" ] && has xcrun; then
+  HAS_SIMS=1
+  xcrun simctl list devices unavailable 2>/dev/null \
+    | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}' > "$TMP/sims"
+fi
+
+for id in trash logs derived $TOOLS electron caches devsupport iosupd; do start "$id"; done
+[ "$HAS_SIMS" -eq 1 ] && start sims
+has docker && start docker
+if [ "$APP" -eq 1 ]; then
+  ( echo $(( $(caches_kb busy) + $(electron_kb busy) )) > "$TMP/kb.busy" ) & PID_busy=$!
+fi
+
+# ---------- 1) safe ----------
+
+take trash    1 "Trash" "Permanently empties the Trash"
+take logs     1 "Logs" "App logs and crash reports in ~/Library/Logs"
+take derived  1 "Xcode DerivedData" "Xcode recreates it on the next build"
+take brew     1 "Homebrew cache" "Old downloads and package versions (brew cleanup)"
+take npm      1 "npm cache" "Downloaded again when you next install packages"
+take pnpm     1 "pnpm store" "Only packages no project uses, so it may free less"
+take gradle   1 "Gradle cache" "Downloaded again on the next build; skipped while Gradle is running"
+take cargo    1 "Cargo registry cache" "Downloaded again on the next build"
+take conda    1 "Conda packages" "Only unused packages and archives, so it may free less"
+take electron 1 "Slack, Discord, VS Code and Cursor caches" "Apps recreate them; open apps are skipped"
+take caches   1 "App caches" "Apps recreate ~/Library/Caches; open apps are skipped"
+
+# ---------- projects found in the home folder ----------
+
+status "projects in the home folder (may take a while)"
+wait $PID_scan 2>/dev/null
 
 # a project is "active" if any of its files changed in the last NM_DAYS days
 proj_active() {
@@ -327,7 +443,6 @@ while IFS= read -r p; do
         [ "$proj" = "$H" ] && continue
         off_limits "${proj#"$H"/}" && continue
         [ -f "$proj/package.json" ] || continue
-        status "node_modules: $(tilde "$proj")"
         if proj_active "$proj"; then NM_ACTIVE=$((NM_ACTIVE + 1)); else printf '%s\n' "$p" >> "$TMP/nm"; fi ;;
       */.turbo)
         proj=${p%/.turbo}
@@ -340,92 +455,81 @@ while IFS= read -r p; do
   fi
 done < "$TMP/scan"
 
-status "Turborepo cache"
-reg turbo 1 "$(size_list_kb "$TMP/turbo")" "Turborepo cache (.turbo/cache)" "turbo recreates it"
+start turbo
+take turbo 1 "Turborepo cache" "Recreated by the next turbo run"
 
 # ---------- 2) review before deleting ----------
+# items with a list of folders or files: "kb<TAB>path" is kept in $TMP/<id>.kb
 
-status "Downloads installers"
-find "$H/Downloads" -mindepth 1 -maxdepth 1 -type f \( -iname '*.dmg' -o -iname '*.pkg' \) -print 2>/dev/null > "$TMP/inst"
-reg installers 2 "$(size_list_kb "$TMP/inst")" "Downloads: installers (.dmg/.pkg)" \
-  "moved to the Trash – you can restore them"
+subs() {   # subs <id>   sends the list to the app, biggest first
+  local kb p
+  [ "$APP" -eq 1 ] || return 0
+  sort -nr "$TMP/$1.kb" | while IFS="$TAB" read -r kb p; do emit SUB "$1" "$kb" "$p"; done
+}
 
 status "node_modules"
+du_list "$TMP/nm" > "$TMP/nodemods.kb"
 NM_COUNT=$(grep -c . "$TMP/nm" 2>/dev/null || true)
-NM_NOTE="restore them with npm/pnpm/yarn install"
-[ "$NM_ACTIVE" -gt 0 ] && NM_NOTE="$NM_NOTE; $NM_ACTIVE active project(s) left alone"
-reg nodemods 2 "$(size_list_kb "$TMP/nm")" "node_modules ($NM_COUNT project(s) untouched for ${NM_DAYS}+ days)" "$NM_NOTE"
+NM_NOTE="$(plural "$NM_COUNT" project) untouched for ${NM_DAYS}+ days; restore with npm, pnpm or yarn install"
+[ "$NM_ACTIVE" -gt 0 ] && [ "$APP" -ne 1 ] && NM_NOTE="$NM_NOTE; $(plural "$NM_ACTIVE" "active project") left alone"
+reg nodemods 2 "$(sum_kb "$TMP/nodemods.kb")" "node_modules of old projects" "$NM_NOTE" && subs nodemods
+
+status "installers in Downloads"
+find "$H/Downloads" -mindepth 1 -maxdepth 1 -type f \( -iname '*.dmg' -o -iname '*.pkg' \) -print 2>/dev/null > "$TMP/inst"
+du_list "$TMP/inst" > "$TMP/installers.kb"
+reg installers 2 "$(sum_kb "$TMP/installers.kb")" "Installers in Downloads" \
+  "Moved to the Trash, so you can restore them" && subs installers
 
 DOCKER_OK=0
 if has docker; then
-  status "Docker"
-  if docker info >/dev/null 2>&1; then
+  take docker 2 "Docker images and build cache" "Unused ones only; containers and volumes stay"
+  if [ -e "$TMP/docker_ok" ]; then
     DOCKER_OK=1
-    kb=$(docker system df --format '{{.Type}}|{{.Reclaimable}}' 2>/dev/null | awk -F'|' '
-      $1=="Images" || $1=="Build Cache" {
-        v=$2; sub(/ .*/, "", v); n=v+0; u=v; gsub(/[0-9.]/, "", u); m=0
-        if (u=="B") m=0.001; else if (u=="kB"||u=="KB") m=1; else if (u=="MB") m=1000
-        else if (u=="GB") m=1000000; else if (u=="TB") m=1000000000
-        s+=n*m
-      }
-      END { printf "%d", s*1000/1024 }')
-    reg docker 2 "${kb:-0}" "Docker: unused images and build cache" \
-      "containers and volumes STAY; images are downloaded again when needed"
   else
-    note "Docker is not running – start Docker Desktop and run the script again for the Docker part."
+    note "Docker is not running. Start Docker Desktop and scan again to include it."
   fi
 fi
 
-if [ -d "$H/.cache" ] && [ ! -L "$H/.cache" ]; then
-  status "~/.cache"
-  find "$H/.cache" -mindepth 1 -maxdepth 1 -exec du -sk {} + 2>/dev/null | sort -nr > "$TMP/dotcache"
-  reg dotcache 2 "$(awk '{s+=$1} END{print s+0}' "$TMP/dotcache")" "~/.cache (models, tools…)" \
-    "you pick subfolders; e.g. HuggingFace models have to be downloaded again (slow)"
+status "~/.cache"
+wait $PID_dotcache 2>/dev/null
+if [ "$APP" -eq 1 ]; then awk -F'\t' '$1>1024' "$TMP/dotcache" > "$TMP/dotcache.kb"; else cp "$TMP/dotcache" "$TMP/dotcache.kb"; fi
+reg dotcache 2 "$(sum_kb "$TMP/dotcache.kb")" "Tool and model caches" \
+  "Folders in ~/.cache; large models take a while to download again" && subs dotcache
+
+take devsupport 2 "Xcode DeviceSupport" "Downloaded again when you connect a device"
+[ "$HAS_SIMS" -eq 1 ] && take sims 2 "Unavailable iOS simulators" "For iOS versions you no longer have"
+take gomod  2 "Go modules" "Downloaded again on the next build"
+take iosupd 2 "Old iOS and iPadOS updates" "Finder downloads them again if needed"
+
+if [ "$APP" -eq 1 ]; then
+  wait $PID_busy 2>/dev/null
+  emit BUSY "$(cat "$TMP/kb.busy")" "$(running_apps)"
+  while IFS= read -r line; do emit INFO "$line"; done < "$TMP/notes"
 fi
-
-status "Xcode DeviceSupport"
-reg devsupport 2 "$(size_kb "$H/Library/Developer/Xcode/iOS DeviceSupport" "$H/Library/Developer/Xcode/watchOS DeviceSupport")" \
-  "Xcode DeviceSupport" "Xcode downloads it again when you connect a device"
-
-# simctl only if simulators exist (otherwise xcrun may open the tools installer)
-if [ -d "$H/Library/Developer/CoreSimulator/Devices" ] && has xcrun; then
-  status "iOS simulators"
-  xcrun simctl list devices unavailable 2>/dev/null \
-    | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}' > "$TMP/sims"
-  kb=0
-  while IFS= read -r u; do kb=$((kb + $(size_kb "$H/Library/Developer/CoreSimulator/Devices/$u"))); done < "$TMP/sims"
-  reg sims 2 "$kb" "Unavailable iOS simulators" "xcrun simctl delete unavailable – simulators for iOS versions you no longer have"
-fi
-
-if has go; then
-  status "Go modules"; p=$(go env GOMODCACHE 2>/dev/null); [ -n "$p" ] || p="$H/go/pkg/mod"
-  reg gomod 2 "$(size_kb "$p")" "Go modules" "go clean -modcache – downloaded again on build"
-fi
-
-status "iOS update files"
-reg iosupd 2 "$(size_kb "$H/Library/iTunes/iPhone Software Updates" "$H/Library/iTunes/iPad Software Updates")" \
-  "Old iOS/iPadOS update files" "Finder downloads them again if needed"
 
 # ---------- 3) informational only ----------
 
-status "old files in Downloads"
-manual "Downloads: older than 90 days" \
-  "$(find "$H/Downloads" -mindepth 1 -maxdepth 1 -mtime +90 ! -iname '*.dmg' ! -iname '*.pkg' -exec du -sk {} + 2>/dev/null | awk '{s+=$1} END{print s+0}')" \
-  "open ~/Downloads – sort by date and review"
-status "Xcode Archives"
-manual "Xcode Archives" "$(size_kb "$H/Library/Developer/Xcode/Archives")" \
-  "Xcode → Window → Organizer (keep the archives of released versions)"
-status "iPhone backups"
-manual "iPhone/iPad backups" "$(size_kb "$H/Library/Application Support/MobileSync/Backup")" \
-  "Finder → your device → Manage Backups"
-status "Mail"
-manual "Mail attachments" "$(size_kb "$H/Library/Containers/com.apple.mail/Data/Library/Mail Downloads")" \
-  "quit Mail, then delete the contents of the folder by hand"
-status "Messages"
-manual "Messages attachments" "$(size_kb "$H/Library/Messages/Attachments")" \
-  "Messages → Settings → Keep messages: 1 Year"
+TMS=0
+if [ "$APP" -ne 1 ]; then
+  status "old files in Downloads"
+  manual "Downloads: older than 90 days" \
+    "$(find "$H/Downloads" -mindepth 1 -maxdepth 1 -mtime +90 ! -iname '*.dmg' ! -iname '*.pkg' -exec du -sk {} + 2>/dev/null | awk '{s+=$1} END{print s+0}')" \
+    "open ~/Downloads – sort by date and review"
+  status "Xcode Archives"
+  manual "Xcode Archives" "$(size_kb "$H/Library/Developer/Xcode/Archives")" \
+    "Xcode → Window → Organizer (keep the archives of released versions)"
+  status "iPhone backups"
+  manual "iPhone/iPad backups" "$(size_kb "$H/Library/Application Support/MobileSync/Backup")" \
+    "Finder → your device → Manage Backups"
+  status "Mail"
+  manual "Mail attachments" "$(size_kb "$H/Library/Containers/com.apple.mail/Data/Library/Mail Downloads")" \
+    "quit Mail, then delete the contents of the folder by hand"
+  status "Messages"
+  manual "Messages attachments" "$(size_kb "$H/Library/Messages/Attachments")" \
+    "Messages → Settings → Keep messages: 1 Year"
 
-TMS=$(tmutil listlocalsnapshots / 2>/dev/null | grep -c 'com.apple' || true)
+  TMS=$(tmutil listlocalsnapshots / 2>/dev/null | grep -c 'com.apple' || true)
+fi
 
 clear_status
 
@@ -499,50 +603,13 @@ fi
 #  CLEANING
 # =============================================================
 
-[ "$CNT" -gt 0 ] || { echo "Nothing worth cleaning. 🎉"; emit RESULT 0 "$DISK_FREE" "$DISK_FREE" 0; exit 0; }
+[ "$CNT" -gt 0 ] || { echo "Nothing worth cleaning. 🎉"; emit READY; exit 0; }
 if [ ! -t 0 ] && [ "$YES" -ne 1 ]; then
   echo "To clean, run the script in Terminal (or add --yes for the safe group only)."
   exit 1
 fi
 
-# ---------- running apps ----------
-
-RUN=$(running_apps)
-if [ -n "$RUN" ] && [ "$ALL" -ne 1 ]; then
-  echo
-  echo "${Y}Running:${N} $RUN"
-  echo "  It is best to quit them. If they stay open, their caches are skipped."
-  if [ -t 0 ]; then
-    while :; do
-      printf '  Quit them, then press Enter (or type s to skip this step): '
-      a=""; IFS= read -r a || break
-      case "$a" in s|S) break ;; esac
-      RUN=$(running_apps)
-      [ -z "$RUN" ] && { echo "  ${G}✓ All closed.${N}"; break; }
-      echo "  Still running: $RUN"
-    done
-  fi
-fi
-
 # ---------- selection ----------
-
-SAFE_LIST=$(group_rows 1)
-if [ -n "$SAFE_LIST" ]; then
-  choice=""
-  if [ "$YES" -eq 1 ]; then
-    choice=y
-  else
-    echo
-    printf '%s' "${B}Clean ✅ SAFE ($(human "$SAFE"))?${N}  [y = all · p = pick one by one · Enter = skip] "
-    IFS= read -r choice || choice=""
-  fi
-  case "$choice" in
-    y|Y|yes|Yes|YES) for idx in $SAFE_LIST; do IT_SEL[$idx]=1; done ;;
-    p|P) for idx in $SAFE_LIST; do
-           ask "  $(human "${IT_KB[$idx]}")  ${IT_LBL[$idx]}? [y/N] " && IT_SEL[$idx]=1
-         done ;;
-  esac
-fi
 
 preview_list() {   # preview_list <file> <max> [strip_suffix]
   local total p
@@ -582,33 +649,107 @@ pick_dotcache() {
   IT_SEL[$idx]=1
 }
 
-REVIEW_LIST=$(group_rows 2)
-if [ -n "$REVIEW_LIST" ]; then
-  if [ "$ALL" -eq 1 ]; then
-    for idx in $REVIEW_LIST; do
-      IT_SEL[idx]=1
-      [ "${IT_ID[$idx]}" = dotcache ] && cp "$TMP/dotcache" "$TMP/dc_sel"
-    done
-  elif [ -t 0 ]; then
+select_in_terminal() {
+  # ---------- running apps ----------
+
+  RUN=$(running_apps)
+  if [ -n "$RUN" ] && [ "$ALL" -ne 1 ]; then
     echo
-    echo "${B}${Y}🔍 Items to review – asking about each one:${N}"
-    for idx in $REVIEW_LIST; do
-      echo
-      printf '  %s%10s  %s%s\n' "$B" "$(human "${IT_KB[$idx]}")" "${IT_LBL[$idx]}" "$N"
-      printf '              %s%s%s\n' "$D" "${IT_NOTE[$idx]}" "$N"
-      case "${IT_ID[$idx]}" in
-        dotcache)   pick_dotcache "$idx"; continue ;;
-        nodemods)   preview_list "$TMP/nm" 8 "/node_modules" ;;
-        installers) preview_list "$TMP/inst" 8
-                    ask "              Move to Trash? [y/N] " && IT_SEL[$idx]=1
-                    continue ;;
-      esac
-      ask "              Delete? [y/N] " && IT_SEL[$idx]=1
-    done
-  else
-    echo "${D}REVIEW items are skipped – there is no terminal to ask in.${N}"
+    echo "${Y}Running:${N} $RUN"
+    echo "  It is best to quit them. If they stay open, their caches are skipped."
+    if [ -t 0 ]; then
+      while :; do
+        printf '  Quit them, then press Enter (or type s to skip this step): '
+        a=""; IFS= read -r a || break
+        case "$a" in s|S) break ;; esac
+        RUN=$(running_apps)
+        [ -z "$RUN" ] && { echo "  ${G}✓ All closed.${N}"; break; }
+        echo "  Still running: $RUN"
+      done
+    fi
   fi
-fi
+
+  # ---------- selection ----------
+
+  SAFE_LIST=$(group_rows 1)
+  if [ -n "$SAFE_LIST" ]; then
+    choice=""
+    if [ "$YES" -eq 1 ]; then
+      choice=y
+    else
+      echo
+      printf '%s' "${B}Clean ✅ SAFE ($(human "$SAFE"))?${N}  [y = all · p = pick one by one · Enter = skip] "
+      IFS= read -r choice || choice=""
+    fi
+    case "$choice" in
+      y|Y|yes|Yes|YES) for idx in $SAFE_LIST; do IT_SEL[$idx]=1; done ;;
+      p|P) for idx in $SAFE_LIST; do
+             ask "  $(human "${IT_KB[$idx]}")  ${IT_LBL[$idx]}? [y/N] " && IT_SEL[$idx]=1
+           done ;;
+    esac
+  fi
+
+  REVIEW_LIST=$(group_rows 2)
+  if [ -n "$REVIEW_LIST" ]; then
+    if [ "$ALL" -eq 1 ]; then
+      for idx in $REVIEW_LIST; do
+        IT_SEL[idx]=1
+        [ "${IT_ID[$idx]}" = dotcache ] && cp "$TMP/dotcache" "$TMP/dc_sel"
+      done
+    elif [ -t 0 ]; then
+      echo
+      echo "${B}${Y}🔍 Items to review – asking about each one:${N}"
+      for idx in $REVIEW_LIST; do
+        echo
+        printf '  %s%10s  %s%s\n' "$B" "$(human "${IT_KB[$idx]}")" "${IT_LBL[$idx]}" "$N"
+        printf '              %s%s%s\n' "$D" "${IT_NOTE[$idx]}" "$N"
+        case "${IT_ID[$idx]}" in
+          dotcache)   pick_dotcache "$idx"; continue ;;
+          nodemods)   preview_list "$TMP/nm" 8 "/node_modules" ;;
+          installers) preview_list "$TMP/inst" 8
+                      ask "              Move to Trash? [y/N] " && IT_SEL[$idx]=1
+                      continue ;;
+        esac
+        ask "              Delete? [y/N] " && IT_SEL[$idx]=1
+      done
+    else
+      echo "${D}REVIEW items are skipped – there is no terminal to ask in.${N}"
+    fi
+  fi
+}
+
+# keep only the folders that the app selected AND that this scan found
+narrow() {   # narrow <id>
+  local idx
+  idx=$(idx_of "$1") || return 0
+  [ "${IT_SEL[$idx]}" = 1 ] || return 0
+  awk -F'\t' -v id="$1" 'FNR==NR { if ($1==id) want[$2]=1; next } ($2 in want)' \
+    "$TMP/want_subs" "$TMP/$1.kb" > "$TMP/$1.sel"
+  mv "$TMP/$1.sel" "$TMP/$1.kb"
+  IT_KB[$idx]=$(sum_kb "$TMP/$1.kb")
+  [ -s "$TMP/$1.kb" ] || IT_SEL[$idx]=0
+}
+
+# protocol: "item <id>", "sub <id><TAB><path>", then "go"
+select_in_app() {
+  local line idx go=0
+  : > "$TMP/want_subs"
+  emit READY
+  while IFS= read -r line <&3; do
+    case "$line" in
+      go)       go=1; break ;;
+      "item "*) idx=$(idx_of "${line#item }") && IT_SEL[$idx]=1 ;;
+      "sub "*)  printf '%s\n' "${line#sub }" >> "$TMP/want_subs" ;;
+    esac
+  done
+  [ "$go" -eq 1 ] || exit 0   # the app was closed: delete nothing
+  narrow nodemods; narrow installers; narrow dotcache
+  cut -f2 "$TMP/nodemods.kb"   > "$TMP/nm"
+  cut -f2 "$TMP/installers.kb" > "$TMP/inst"
+  cp "$TMP/dotcache.kb" "$TMP/dc_sel"
+}
+
+if [ "$APP" -eq 1 ]; then select_in_app; else select_in_terminal; fi
 
 TOTAL_SEL=0; ANY=0; i=0
 while [ $i -lt $CNT ]; do
@@ -630,17 +771,10 @@ fi
 : > "$TMP/log"; : > "$TMP/details"
 
 empty_caches() {
-  local dir="$H/Library/Caches" skip p name n=0
-  { [ -d "$dir" ] && [ ! -L "$dir" ]; } || return 0
-  skip=$(cache_skip_names)
-  while IFS= read -r -d '' p; do
-    name=${p##*/}
-    # iCloud / system caches not worth touching (resync, downloads in progress)
-    cache_keep "$name" && continue
-    if [ -n "$skip" ] && printf '%s\n' "$skip" | grep -Fxq -- "$name"; then n=$((n + 1)); continue; fi
-    remove_path "$p"
-  done < <(find "$dir" -mindepth 1 -maxdepth 1 -print0 2>/dev/null)
-  [ "$n" -gt 0 ] && R_MSG="skipped $n folder(s) of running apps"
+  local p n
+  n=$(cache_dirs busy | tr -cd '\0' | wc -c | tr -d ' ')
+  while IFS= read -r -d '' p; do remove_path "$p"; done < <(cache_dirs free)
+  [ "$n" -gt 0 ] && R_MSG="skipped $(plural "$n" folder) of open apps"
   return 0
 }
 
@@ -656,7 +790,7 @@ clean_electron() {
   done <<EOF
 $ELECTRON
 EOF
-  [ -n "$skipped" ] && R_MSG="running, skipped: $skipped"
+  [ -n "$skipped" ] && R_MSG="skipped open apps: $skipped"
   return 0
 }
 
@@ -666,10 +800,11 @@ clean_nodemods() {
     [ "${p##*/}" = node_modules ] || continue
     [ -L "$p" ] && continue
     [ -f "${p%/node_modules}/package.json" ] || continue
+    proj_active "${p%/node_modules}" && continue   # changed since the scan
     remove_path "$p"; n=$((n + 1))
     printf 'deleted: %s\n' "$p" >> "$TMP/details"
   done < "$TMP/nm"
-  R_MSG="$n project(s)"
+  R_MSG=$(plural "$n" project)
 }
 
 clean_installers() {
@@ -737,21 +872,23 @@ for id in $EXEC_ORDER; do
   [ "${IT_SEL[$idx]}" = 1 ] || continue
   label=${IT_LBL[$idx]}
   [ -t 1 ] && printf '  %s…  %s%s' "$D" "$label" "$N"
-  emit RUN "$label"
+  emit RUN "$id"
   if run_item "$id"; then
     [ -t 1 ] && printf '\r\033[K'
     if [ "$id" = installers ]; then
-      MOVED=1; emit MOVED "${IT_KB[$idx]}"; emit OK 0 "$label"
-    else
-      DONE_KB=$((DONE_KB + IT_KB[idx])); emit OK "${IT_KB[$idx]}" "$label"
+      kb=${IT_KB[$idx]}; MOVED=1
+    else   # measure again: tools and open apps may keep part of it
+      kb=$(cur_kb "$id"); kb=$((IT_KB[idx] - ${kb:-0})); [ "$kb" -lt 0 ] && kb=0
+      DONE_KB=$((DONE_KB + kb))
     fi
-    printf '  %s✓%s %10s  %s%s\n' "$G" "$N" "$(human "${IT_KB[$idx]}")" "$label" "${R_MSG:+  $D($R_MSG)$N}"
-    printf 'OK\t%s\t%s\t%s\n' "$(human "${IT_KB[$idx]}")" "$label" "$R_MSG" >> "$TMP/log"
+    emit OK "$id" "$kb" "$R_MSG"
+    printf '  %s✓%s %10s  %s%s\n' "$G" "$N" "$(human "$kb")" "$label" "${R_MSG:+  $D($R_MSG)$N}"
+    printf 'OK\t%s\t%s\t%s\n' "$(human "$kb")" "$label" "$R_MSG" >> "$TMP/log"
   else
     [ -t 1 ] && printf '\r\033[K'
     printf '  %s⤼%s %10s  %s  %s(skipped: %s)%s\n' "$Y" "$N" "" "$label" "$D" "$R_MSG" "$N"
     printf 'SKIP\t-\t%s\t%s\n' "$label" "$R_MSG" >> "$TMP/log"
-    emit SKIP "$label"
+    emit SKIP "$id" "$R_MSG"
   fi
 done
 

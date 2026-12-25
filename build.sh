@@ -19,7 +19,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 echo "→ Compiling (takes ~30 s)…"
 swiftc -O -parse-as-library \
   -target "$(uname -m)-apple-macos13.0" \
-  src/MacCleaner.swift \
+  src/*.swift \
   -o "$APP/Contents/MacOS/MacCleaner"
 
 cp Info.plist "$APP/Contents/Info.plist"
