@@ -19,11 +19,23 @@ struct SubItem: Identifiable {
     var id: String { path }
 }
 
+/// The script's groups. Safe items are checked at the start, the others are not.
+enum ItemGroup: String { case safe = "1", optional = "2", files = "3" }
+
+/// Something only the user can decide about. The script never touches it.
+struct LookItem: Identifiable {
+    let id: String
+    let kb: Double
+    let title: String
+    let note: String
+    let path: String
+}
+
 struct CleanItem: Identifiable {
     enum Outcome: Equatable { case waiting, running, cleaned(Double), skipped }
 
     let id: String
-    let isSafe: Bool
+    let group: ItemGroup
     let kb: Double
     let title: String
     var note: String
@@ -40,8 +52,8 @@ struct CleanItem: Identifiable {
     var selectedKB: Double {
         subs.isEmpty ? (isOn ? kb : 0) : subs.filter(\.isOn).reduce(0) { $0 + $1.kb }
     }
-    /// Installers go to the Trash, so they do not free space yet.
-    var movesToTrash: Bool { id == "installers" }
+    /// The user's own files go to the Trash, so they do not free space yet.
+    var movesToTrash: Bool { group == .files }
 
     mutating func set(_ on: Bool) {
         isOn = on
@@ -54,6 +66,7 @@ final class Cleaner: ObservableObject {
 
     @Published private(set) var phase: Phase = .start
     @Published private(set) var items: [CleanItem] = []
+    @Published private(set) var looks: [LookItem] = []
     @Published private(set) var status = ""
     @Published private(set) var freeKB: Double = 0
     @Published private(set) var totalKB: Double = 0
@@ -76,8 +89,7 @@ final class Cleaner: ObservableObject {
 
     // MARK: Derived values
 
-    var safeItems: [CleanItem] { visible.filter(\.isSafe) }
-    var optionalItems: [CleanItem] { visible.filter { !$0.isSafe } }
+    func items(in group: ItemGroup) -> [CleanItem] { visible.filter { $0.group == group } }
     var selected: [CleanItem] { items.filter { $0.check != .off } }
 
     /// While cleaning and afterwards only the chosen items are shown.
@@ -88,6 +100,9 @@ final class Cleaner: ObservableObject {
 
     /// Space that the current selection should free.
     var selectedKB: Double { selected.filter { !$0.movesToTrash }.reduce(0) { $0 + $1.selectedKB } }
+
+    /// Size of the chosen files that will be moved to the Trash.
+    var selectedForTrashKB: Double { selected.filter(\.movesToTrash).reduce(0) { $0 + $1.selectedKB } }
 
     /// The part of the selection that has not been cleaned yet.
     var pendingKB: Double {
@@ -123,8 +138,8 @@ final class Cleaner: ObservableObject {
         items[i].subs[j].isOn = on
     }
 
-    func setAll(safe: Bool, _ on: Bool) {
-        for i in items.indices where items[i].isSafe == safe { items[i].set(on) }
+    func setAll(_ group: ItemGroup, _ on: Bool) {
+        for i in items.indices where items[i].group == group { items[i].set(on) }
     }
 
     func toggleExpanded(_ id: String) {
@@ -142,7 +157,7 @@ final class Cleaner: ObservableObject {
             phase = .failed("The mac-cleaner.sh script is missing from the app. Build the app again.")
             return
         }
-        items = []; hints = []; openApps = []; openAppsKB = 0
+        items = []; looks = []; hints = []; openApps = []; openAppsKB = 0
         cleanedKB = 0; needsFullDiskAccess = false; status = ""
         readDisk()
 
@@ -163,9 +178,9 @@ final class Cleaner: ObservableObject {
         read(run)
     }
 
-    /// Asks first when something optional is selected.
+    /// Asks first when something that is off by default is selected.
     func requestClean() {
-        if selected.contains(where: { !$0.isSafe }) { isConfirming = true } else { clean() }
+        if selected.contains(where: { $0.group != .safe }) { isConfirming = true } else { clean() }
     }
 
     func clean() {
@@ -237,12 +252,14 @@ final class Cleaner: ObservableObject {
         case "@STATUS":
             status = text(1)
         case "@ITEM":
-            let isSafe = text(2) == "1"
-            let item = CleanItem(id: text(1), isSafe: isSafe, kb: number(3), title: text(4), note: text(5), isOn: isSafe)
+            let group = ItemGroup(rawValue: text(2)) ?? .optional
+            let item = CleanItem(id: text(1), group: group, kb: number(3), title: text(4), note: text(5), isOn: group == .safe)
             withAnimation(.easeOut(duration: 0.25)) { items.append(item) }
         case "@SUB":
             guard let i = index(text(1)) else { return }
             items[i].subs.append(SubItem(path: text(3), kb: number(2), isOn: items[i].isOn))
+        case "@LOOK":
+            looks.append(LookItem(id: text(1), kb: number(2), title: text(3), note: text(4), path: text(5)))
         case "@WARN":
             if text(1) == "fda" { needsFullDiskAccess = true }
         case "@BUSY":
@@ -260,7 +277,7 @@ final class Cleaner: ObservableObject {
                 $0.outcome = .cleaned(kb)
                 if !text(3).isEmpty { $0.note = text(3).prefix(1).uppercased() + text(3).dropFirst() }
             }
-            if text(1) != "installers" {
+            if let i = index(text(1)), !items[i].movesToTrash {
                 withAnimation(.easeOut(duration: 0.4)) { cleanedKB += kb; freeKB += kb }
             }
         case "@SKIP":

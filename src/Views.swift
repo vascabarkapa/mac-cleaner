@@ -35,13 +35,26 @@ struct ContentView: View {
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .tint(.brand)
-        .alert("Delete the optional items too?", isPresented: $cleaner.isConfirming) {
+        .alert("Check these before cleaning", isPresented: $cleaner.isConfirming) {
             Button("Clean") { cleaner.clean() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(cleaner.selected.filter { !$0.isSafe }.map(\.title).joined(separator: "\n")
-                 + "\n\nYou may have to download or rebuild these later.")
+            Text(confirmation)
         }
+    }
+
+    private var confirmation: String {
+        func titles(_ group: ItemGroup) -> String {
+            cleaner.selected.filter { $0.group == group }.map(\.title).joined(separator: "\n")
+        }
+        var parts: [String] = []
+        if !titles(.optional).isEmpty {
+            parts.append("Deleted. You may have to download or rebuild these later:\n" + titles(.optional))
+        }
+        if !titles(.files).isEmpty {
+            parts.append("Moved to the Trash. You can put these back:\n" + titles(.files))
+        }
+        return parts.joined(separator: "\n\n")
     }
 
     @ViewBuilder private var content: some View {
@@ -50,7 +63,7 @@ struct ContentView: View {
             StartView()
         case .failed(let message):
             Message(symbol: "exclamationmark.triangle", title: "Something went wrong", text: message)
-        case .ready where cleaner.items.isEmpty:
+        case .ready where cleaner.items.isEmpty && cleaner.looks.isEmpty:
             Message(symbol: "checkmark.circle", title: "Your Mac is already clean",
                     text: "The scan found nothing larger than 1 MB to remove.")
         default:
@@ -68,7 +81,9 @@ struct Header: View {
         switch cleaner.phase {
         case .start:    return "Free up space on your Mac"
         case .scanning: return "Scanning…"
-        case .ready:    return cleaner.items.isEmpty ? "Nothing to clean" : "\(formatKB(cleaner.selectedKB)) selected"
+        case .ready:
+            if cleaner.items.isEmpty { return "Nothing to clean" }
+            return "\(formatKB(cleaner.selectedKB + cleaner.selectedForTrashKB)) selected"
         case .cleaning: return "Cleaning…"
         case .done:     return "\(formatKB(cleaner.cleanedKB)) cleaned"
         case .failed:   return "Stopped"
@@ -79,7 +94,12 @@ struct Header: View {
         switch cleaner.phase {
         case .start:    return "Scan first, then choose what goes. Nothing is deleted until you press Clean."
         case .scanning: return cleaner.status.isEmpty ? "Starting" : "Checking \(cleaner.status)"
-        case .ready:    return cleaner.items.isEmpty ? "Come back when space runs low." : "Uncheck anything you want to keep."
+        case .ready:
+            if cleaner.items.isEmpty { return "Come back when space runs low." }
+            if cleaner.selectedForTrashKB > 0 {
+                return "\(formatKB(cleaner.selectedForTrashKB)) of it goes to the Trash and is freed when you empty it."
+            }
+            return "Uncheck anything you want to keep."
         case .cleaning: return "Keep the app open until it finishes."
         case .done:     return doneText
         case .failed:   return "Nothing else will be deleted."
@@ -135,7 +155,7 @@ struct DiskBar: View {
 
             HStack(spacing: 18) {
                 legend(Color.primary.opacity(0.32), "Used", used)
-                if pending > 0 { legend(.brand, "Selected", pending) }
+                if pending > 0 { legend(.brand, "To be freed", pending) }
                 legend(Color.primary.opacity(0.12), "Free", free)
                 Spacer()
                 Text("\(formatKB(total)) disk").foregroundStyle(.secondary)
@@ -144,7 +164,7 @@ struct DiskBar: View {
             .monospacedDigit()
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Disk: \(formatKB(used)) used, \(formatKB(pending)) selected, \(formatKB(free)) free")
+        .accessibilityLabel("Disk: \(formatKB(used)) used, \(formatKB(pending)) to be freed, \(formatKB(free)) free")
     }
 
     private func legend(_ color: Color, _ name: String, _ kb: Double) -> some View {
@@ -163,14 +183,15 @@ struct StartView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 list("Looks for", symbol: "magnifyingglass", [
-                    ("Caches and logs", "Apps recreate them when they need them"),
-                    ("Developer leftovers", "Homebrew, npm, Xcode, Docker, Turborepo and old node_modules"),
-                    ("Trash and installers", "Including .dmg and .pkg files in Downloads"),
+                    ("Caches, logs and the Trash", "From browsers, chat apps and everything else on this Mac"),
+                    ("Files you may have forgotten", "Old downloads, installers, screenshots and large files"),
+                    ("What deleted apps left behind", "Data in your Library with no app that uses it"),
+                    ("Developer leftovers", "Homebrew, npm, Xcode, Docker and old node_modules"),
                 ])
                 list("Never touches", symbol: "lock", [
-                    ("Your files", "Documents, photos, music and source code"),
-                    ("Mail, Messages and iPhone backups", "They stay exactly as they are"),
-                    ("Docker containers and volumes, Xcode archives", "Only unused images and build cache are offered"),
+                    ("Your own files, unless you choose them", "They are off by default and only move to the Trash"),
+                    ("Photos, music, Mail, Messages and iPhone backups", "At most you see how much space they take"),
+                    ("Passwords, bookmarks and history", "Only the caches of browsers are cleaned"),
                 ])
             }
             .padding(28)
@@ -246,11 +267,15 @@ struct Checklist: View {
                 if cleaner.phase == .ready { notices }
                 ItemSection(cleaner: cleaner, title: "Safe to clean",
                             text: "Caches, logs and leftovers that apps recreate.",
-                            items: cleaner.safeItems, isSafe: true, isChoosing: isChoosing)
+                            items: cleaner.items(in: .safe), group: .safe, isChoosing: isChoosing)
                 ItemSection(cleaner: cleaner, title: "Optional",
                             text: "Off by default. Check only what you can download or rebuild.",
-                            items: cleaner.optionalItems, isSafe: false, isChoosing: isChoosing)
+                            items: cleaner.items(in: .optional), group: .optional, isChoosing: isChoosing)
+                ItemSection(cleaner: cleaner, title: "Your files",
+                            text: "Off by default. What you check moves to the Trash.",
+                            items: cleaner.items(in: .files), group: .files, isChoosing: isChoosing)
                 if cleaner.phase == .ready {
+                    LookSection(items: cleaner.looks)
                     ForEach(cleaner.hints, id: \.self) { hint in
                         Text(hint).font(.system(size: 11)).foregroundStyle(.secondary)
                     }
@@ -272,8 +297,8 @@ struct Checklist: View {
                 }
                 if cleaner.needsFullDiskAccess {
                     Notice(symbol: "lock.shield",
-                           title: "The Trash is left out",
-                           text: "Give Mac Cleaner Full Disk Access, then scan again to include it.",
+                           title: "The Trash and App Store apps are left out",
+                           text: "Give Mac Cleaner Full Disk Access, then scan again to include them.",
                            button: "Open Settings") {
                         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
                             NSWorkspace.shared.open(url)
@@ -316,7 +341,7 @@ struct ItemSection: View {
     let title: String
     let text: String
     let items: [CleanItem]
-    let isSafe: Bool
+    let group: ItemGroup
     let isChoosing: Bool
 
     private var check: Check {
@@ -329,7 +354,7 @@ struct ItemSection: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     if isChoosing {
-                        CheckBox(check: check, label: "Select all: \(title)") { cleaner.setAll(safe: isSafe, $0) }
+                        CheckBox(check: check, label: "Select all: \(title)") { cleaner.setAll(group, $0) }
                             .frame(width: 16)
                     }
                     VStack(alignment: .leading, spacing: 2) {
@@ -352,6 +377,65 @@ struct ItemSection: View {
                     }
                 }
             }
+        }
+    }
+}
+
+/// Things the app only points at: the user opens them in Finder and decides.
+struct LookSection: View {
+    let items: [LookItem]
+
+    var body: some View {
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Worth a look").font(.system(size: 13, weight: .semibold))
+                    Text("Mac Cleaner does not delete these. You decide.")
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 14)
+                Card {
+                    ForEach(items.sorted { $0.kb > $1.kb }) { item in
+                        if item.id != items.max(by: { $0.kb < $1.kb })?.id { Divider().padding(.leading, 46) }
+                        row(item)
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(_ item: LookItem) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol(item.id)).foregroundStyle(.secondary).frame(width: 20)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title).font(.system(size: 13))
+                Text(item.note)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Button("Show in Finder") { NSWorkspace.shared.open(URL(fileURLWithPath: item.path)) }
+                .buttonStyle(.borderless)
+                .font(.system(size: 11))
+                .accessibilityLabel("Show \(item.title) in Finder")
+            Text(formatKB(item.kb))
+                .font(.system(size: 13))
+                .monospacedDigit()
+                .frame(minWidth: 64, alignment: .trailing)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    private func symbol(_ id: String) -> String {
+        switch id {
+        case "unused":   return "app.dashed"
+        case "macos":    return "arrow.down.app"
+        case "backups":  return "iphone"
+        case "messages": return "message"
+        case "mail":     return "envelope"
+        default:         return "archivebox"
         }
     }
 }
@@ -390,7 +474,7 @@ struct ItemRow: View {
                         .font(.system(size: 11))
                     }
                     .buttonStyle(.borderless)
-                    .accessibilityLabel(item.isExpanded ? "Hide folders of \(item.title)" : "Choose folders of \(item.title)")
+                    .accessibilityLabel(item.isExpanded ? "Hide the list of \(item.title)" : "Choose from \(item.title)")
                 }
                 trailing
             }
@@ -463,7 +547,7 @@ struct ItemRow: View {
     }
 
     private func name(_ sub: SubItem) -> String {
-        if item.id == "installers" { return (sub.path as NSString).lastPathComponent }
+        if ["installers", "downloads"].contains(item.id) { return (sub.path as NSString).lastPathComponent }
         let path = sub.path.hasSuffix("/node_modules") ? String(sub.path.dropLast(13)) : sub.path
         let home = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()   // same home as the script
         return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
@@ -474,13 +558,20 @@ struct ItemRow: View {
         case "trash":              return "trash"
         case "logs":               return "doc.text"
         case "caches":             return "square.stack.3d.up"
-        case "electron":           return "bubble.left.and.bubble.right"
+        case "browsers":           return "globe"
+        case "desktop":            return "bubble.left.and.bubble.right"
+        case "adobe":              return "film"
+        case "spotify":            return "music.note"
         case "derived":            return "hammer"
         case "docker":             return "cube.transparent"
         case "nodemods":           return "folder"
         case "dotcache":           return "internaldrive"
         case "devsupport", "sims", "iosupd": return "iphone"
-        case "installers":         return "arrow.down.circle"
+        case "installers":         return "opticaldisc"
+        case "downloads":          return "arrow.down.circle"
+        case "screenshots":        return "camera.viewfinder"
+        case "bigfiles":           return "doc"
+        case "leftovers":          return "questionmark.folder"
         case "turbo":              return "bolt"
         default:                   return "shippingbox"
         }
@@ -520,7 +611,7 @@ struct Footer: View {
                 caption(cleaner.items.isEmpty ? "Looking for things to clean" : "\(cleaner.items.count) items found so far")
                 Spacer()
                 primary("Clean") {}.disabled(true)
-            case .ready where cleaner.items.isEmpty:
+            case .ready where cleaner.items.isEmpty:   // nothing to check
                 Spacer()
                 scanAgain
             case .ready:
@@ -533,7 +624,7 @@ struct Footer: View {
                 caption("\(cleaner.finishedCount) of \(cleaner.selected.count)")
             case .done:
                 if cleaner.movedToTrashKB > 0 {
-                    caption("Installers are in the Trash. Empty it to free \(formatKB(cleaner.movedToTrashKB)) more.")
+                    caption("Your files are in the Trash. Empty it to free \(formatKB(cleaner.movedToTrashKB)) more.")
                 }
                 Spacer()
                 scanAgain

@@ -5,7 +5,8 @@
 <h1 align="center">Mac Cleaner</h1>
 
 <p align="center">
-  Frees up disk space on a Mac. It scans first, shows a checklist, and deletes only what you check.
+  Frees up disk space on a Mac: caches, old downloads, forgotten files, leftovers of deleted apps and developer tools.<br>
+  It scans first, shows a checklist, and removes only what you check.
 </p>
 
 <p align="center">
@@ -14,8 +15,8 @@
     <img src="screenshots/2-review.png" width="420" alt="Checklist after a scan">
   </picture>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="screenshots/3-optional-dark.png">
-    <img src="screenshots/3-optional.png" width="420" alt="Optional items, with single projects to choose from">
+    <source media="(prefers-color-scheme: dark)" srcset="screenshots/3-files-dark.png">
+    <img src="screenshots/3-files.png" width="420" alt="Your own old files to choose from, and a list of things worth a look">
   </picture>
 </p>
 
@@ -41,7 +42,7 @@ The app opens right away, because macOS only checks apps that were downloaded wi
 
 ### Full Disk Access (recommended)
 
-Without it, macOS hides the Trash from the app. Turn it on in System Settings → Privacy & Security → Full Disk Access. You may have to do this again after an update.
+Without it, macOS hides the Trash, the caches of App Store apps, and the size of Mail and Messages attachments from the app. Turn it on in System Settings → Privacy & Security → Full Disk Access. You may have to do this again after an update.
 
 ### Build it yourself
 
@@ -58,26 +59,49 @@ Then drag `build/Mac Cleaner.app` to Applications.
 ## Use
 
 1. **Scan** looks for things to clean. It does not delete anything.
-2. Uncheck what you want to keep. **Choose** opens an item, so you can pick single projects, folders or installers.
-3. **Clean** deletes what is checked. If you checked anything optional, the app asks once more.
+2. Uncheck what you want to keep. **Choose** opens an item, so you can pick single files, folders or apps.
+3. **Clean** removes what is checked. If you checked anything that is off at the start, the app asks once more.
 
 ## What it cleans
 
-| Safe to clean (checked at the start) | Optional (unchecked at the start) |
-| --- | --- |
-| App caches and logs | `node_modules` of projects untouched for 30+ days |
-| Trash | Unused Docker images and build cache |
-| Slack, Discord, VS Code and Cursor caches | Folders in `~/.cache`, such as downloaded models |
-| Homebrew, npm, pnpm, Gradle, Cargo and Conda caches | Installers in Downloads (`.dmg`, `.pkg`) |
-| Turborepo cache | Go modules |
-| Xcode DerivedData | Xcode DeviceSupport, unavailable simulators, old iOS updates |
+**Safe to clean.** Checked at the start and deleted. Apps recreate these when they need them.
 
-Emptying the Trash is permanent, so uncheck it if you still need something in there. Installers are moved to the Trash, where you can restore them.
+| Item | What is in it |
+| --- | --- |
+| Browser caches | Safari, Chrome, Firefox, Edge, Brave, Arc, Opera and Vivaldi |
+| Chat and desktop app caches | Slack, Discord, Teams, Notion, VS Code and other apps built the same way |
+| App caches and logs | Everything else in `~/Library/Caches` and `~/Library/Logs` |
+| Adobe video cache | Premiere Pro and After Effects |
+| Trash | Emptied for good, so uncheck it if you still need something in there |
+| Developer caches | Homebrew, npm, pnpm, Gradle, Cargo, Conda, Turborepo, Xcode DerivedData |
+
+**Optional.** Unchecked at the start and deleted. You may have to download or rebuild these.
+
+| Item | What is in it |
+| --- | --- |
+| Spotify | Cache and songs saved for offline listening |
+| Old iOS and iPadOS updates | Update files that Finder downloaded |
+| Developer tools | `node_modules` of projects untouched for 30+ days, unused Docker images and build cache, folders in `~/.cache`, Go modules, Xcode DeviceSupport, unavailable simulators |
+
+**Your files.** Unchecked at the start. They move to the Trash, so you can put them back.
+
+| Item | What is in it |
+| --- | --- |
+| Large files | 500 MB or more, not changed or opened for 6 months; Pictures and Music are left out |
+| Old downloads | In Downloads for more than 90 days |
+| Installers | `.dmg` and `.pkg` files in Downloads |
+| Old screenshots | Screenshots and screen recordings older than 30 days, on the Desktop or in the folder where you save them |
+| Data of deleted apps | Library folders of apps when no app from the same maker is installed |
+
+If a folder syncs with iCloud Drive, a file you move to the Trash also disappears from your other devices.
+
+**Worth a look.** The app shows the size and opens the place in Finder, but never deletes these: apps not opened for 6 months, macOS installers, iPhone and iPad backups, Mail and Messages attachments, Xcode Archives.
 
 ## What it never touches
 
-- Documents, photos, music and source code
-- Mail, Messages and iPhone backups
+- Your own files, unless you choose them
+- Photos and music libraries, Mail, Messages and iPhone backups
+- Browser bookmarks, passwords, history and cookies
 - Docker containers and volumes, Xcode Archives
 - `node_modules` of projects changed in the last 30 days
 - Caches of apps that are open
@@ -92,8 +116,8 @@ The script also works without the app:
 | --- | --- |
 | `./mac-cleaner.sh` | Shows what could be cleaned; deletes nothing |
 | `./mac-cleaner.sh --clean` | Cleans, asking first |
-| `./mac-cleaner.sh --clean --yes` | Cleans the safe group without asking, then asks about each optional item |
-| `./mac-cleaner.sh --all` | Cleans **everything it finds**, optional items included, without asking |
+| `./mac-cleaner.sh --clean --yes` | Cleans the safe group without asking, then asks about everything else |
+| `./mac-cleaner.sh --all` | Cleans the safe and optional groups **without asking** and moves installers to the Trash; your other files stay |
 | `--days N` | Counts a project as old after N days instead of 30 |
 
 Every cleaning writes a log to `~/Library/Logs/mac-cleaner/`.

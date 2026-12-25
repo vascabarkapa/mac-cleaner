@@ -25,11 +25,11 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSDesktopFolderUsageDescription</key>
-	<string>Mac Cleaner looks here for old node_modules folders and installers. It only deletes what you check.</string>
+	<string>Mac Cleaner looks here for old and large files, installers and node_modules folders. It removes only what you check.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>Mac Cleaner looks here for old node_modules folders and installers. It only deletes what you check.</string>
+	<string>Mac Cleaner looks here for old and large files, installers and node_modules folders. It removes only what you check.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>Mac Cleaner looks here for old node_modules folders and installers. It only deletes what you check.</string>
+	<string>Mac Cleaner looks here for old and large files, installers and node_modules folders. It removes only what you check.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>
