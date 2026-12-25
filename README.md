@@ -21,13 +21,27 @@
 
 ## Install
 
+It needs macOS 13 or later and runs on Apple silicon and Intel. Choose one of the two ways.
+
+### With one command
+
+Paste this into Terminal. It downloads the latest release, puts Mac Cleaner in Applications and opens it. Run it again to update.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/vascabarkapa/mac-cleaner/main/install.sh | bash
+```
+
+The app opens right away, because macOS only checks apps that were downloaded with a browser. That also means Apple's check is skipped, so read [install.sh](install.sh) first if you want to know what it does.
+
+### With the zip
+
 1. Download `Mac-Cleaner-<version>.zip` from the [latest release](https://github.com/vascabarkapa/mac-cleaner/releases/latest) and unzip it.
 2. Drag **Mac Cleaner** to Applications and open it.
 3. macOS blocks the first launch, because the app is not notarized by Apple. Close the message, go to System Settings → Privacy & Security, scroll down and click **Open Anyway**.
 
-It needs macOS 13 or later and runs on Apple silicon and Intel.
+### Full Disk Access (recommended)
 
-**Full Disk Access (recommended).** Without it, macOS hides the Trash from the app. Turn it on in System Settings → Privacy & Security → Full Disk Access. You may have to do this again after an update.
+Without it, macOS hides the Trash from the app. Turn it on in System Settings → Privacy & Security → Full Disk Access. You may have to do this again after an update.
 
 ### Build it yourself
 
@@ -92,3 +106,4 @@ Every cleaning writes a log to `~/Library/Logs/mac-cleaner/`.
 | `src/` | The SwiftUI app; it runs the script and shows the checklist |
 | `icon/` | App icon in all sizes |
 | `build.sh` | Builds and signs `build/Mac Cleaner.app` |
+| `install.sh` | Installs the latest release from GitHub |

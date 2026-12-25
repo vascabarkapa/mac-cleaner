@@ -28,6 +28,8 @@ swiftc -typecheck -parse-as-library -target arm64-apple-macos13.0 src/*.swift
 
 The app is signed ad hoc and not notarized, so the notes must explain "Open Anyway".
 
+`install.sh` finds the newest release through `releases/latest` and downloads `Mac-Cleaner-<version>.zip`. Keep the tag `v<version>` and that file name, or the install command in the README breaks.
+
 ## Structure
 
 - `mac-cleaner.sh`: all scanning and deleting. Safety checks belong here, not in the app.
