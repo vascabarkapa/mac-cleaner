@@ -1,5 +1,5 @@
-// Mac Cleaner – jedno dugme: pokrene mac-cleaner.sh --all, animira dok radi,
-// i na kraju pokaže koliko je prostora oslobođeno.
+// Mac Cleaner – one button: runs mac-cleaner.sh --all, animates while it works,
+// and shows how much space was freed at the end.
 
 import SwiftUI
 import AppKit
@@ -56,7 +56,7 @@ final class Cleaner: ObservableObject {
     func start() {
         guard !phase.isWorking else { return }
         guard let script = Bundle.main.path(forResource: "mac-cleaner", ofType: "sh") else {
-            phase = .failed("Skripta mac-cleaner.sh nije pronađena u aplikaciji.")
+            phase = .failed("The mac-cleaner.sh script was not found in the app.")
             return
         }
 
@@ -65,7 +65,7 @@ final class Cleaner: ObservableObject {
         doneSteps = 0
         movedToTrashKB = 0
         needsFullDiskAccess = false
-        status = "Tražim šta može da se očisti…"
+        status = "Looking for things to clean…"
         withAnimation(.easeInOut(duration: 0.4)) { phase = .scanning }
 
         let p = Process()
@@ -79,7 +79,7 @@ final class Cleaner: ObservableObject {
         do {
             try p.run()
         } catch {
-            phase = .failed("Ne mogu da pokrenem čišćenje: \(error.localizedDescription)")
+            phase = .failed("Could not start cleaning: \(error.localizedDescription)")
             return
         }
         process = p
@@ -103,7 +103,7 @@ final class Cleaner: ObservableObject {
         }
     }
 
-    // Linije iz skripte: @STATUS, @PLAN, @RUN, @OK, @SKIP, @MOVED, @WARN, @RESULT
+    // Lines from the script: @STATUS, @PLAN, @RUN, @OK, @SKIP, @MOVED, @WARN, @RESULT
     private func handle(_ line: String) {
         guard line.hasPrefix("@") else { return }
         let parts = line.dropFirst().split(separator: " ", maxSplits: 1, omittingEmptySubsequences: false)
@@ -113,7 +113,7 @@ final class Cleaner: ObservableObject {
 
         switch tag {
         case "STATUS":
-            if phase == .scanning { status = "Tražim: " + rest }
+            if phase == .scanning { status = "Checking: " + rest }
         case "PLAN":
             totalSteps = fields.count > 1 ? Int(fields[1]) ?? 0 : 0
             withAnimation(.easeInOut(duration: 0.4)) { phase = .cleaning }
@@ -149,7 +149,7 @@ final class Cleaner: ObservableObject {
             NSSound(named: NSSound.Name("Glass"))?.play()
             if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
         } else {
-            withAnimation { phase = .failed("Čišćenje se prekinulo (kod \(code)).") }
+            withAnimation { phase = .failed("Cleaning was interrupted (code \(code)).") }
         }
     }
 
@@ -218,7 +218,7 @@ struct ContentView: View {
     }
 }
 
-// Velika kugla: diše kad čeka, vrti se dok radi, postane zelena kad završi.
+// The big orb: breathes while idle, spins while working, turns green when done.
 struct Orb: View {
     let phase: Phase
     let progress: Double
@@ -345,10 +345,10 @@ struct IdleText: View {
         VStack(spacing: 8) {
             Text("Mac Cleaner")
                 .font(.system(size: 26, weight: .bold, design: .rounded))
-            Text("Slobodno: \(formatKB(freeKB))")
+            Text("Free: \(formatKB(freeKB))")
                 .font(.system(size: 15, weight: .medium, design: .rounded))
                 .foregroundColor(Color.white.opacity(0.75))
-            Text("Keš, logovi, Kanta, stari node_modules, Docker image-i i ostalo što se ponovo napravi. Dokumenti, slike i backupi se ne diraju.")
+            Text("Caches, logs, Trash, old node_modules, Docker images and other things that can be recreated. Documents, photos and backups are not touched.")
                 .font(.system(size: 12))
                 .foregroundColor(Color.white.opacity(0.5))
                 .multilineTextAlignment(.center)
@@ -363,7 +363,7 @@ struct WorkingText: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            Text(cleaner.phase == .scanning ? "Tražim šta može da se očisti" : "Čistim…")
+            Text(cleaner.phase == .scanning ? "Looking for things to clean" : "Cleaning…")
                 .font(.system(size: 20, weight: .semibold, design: .rounded))
 
             Text(formatKB(cleaner.cleanedKB))
@@ -387,7 +387,7 @@ struct DoneText: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            Text(cleaner.cleanedKB > 1024 ? "Oslobođeno" : "Sve je već čisto")
+            Text(cleaner.cleanedKB > 1024 ? "Freed" : "Everything is already clean")
                 .font(.system(size: 17, weight: .medium, design: .rounded))
                 .foregroundColor(Color.white.opacity(0.75))
 
@@ -397,12 +397,12 @@ struct DoneText: View {
                     .foregroundStyle(LinearGradient(colors: [.brandMint, .brandAqua], startPoint: .leading, endPoint: .trailing))
             }
 
-            Text("Slobodno sada: \(formatKB(cleaner.freeKB))")
+            Text("Free now: \(formatKB(cleaner.freeKB))")
                 .font(.system(size: 14, weight: .medium, design: .rounded))
                 .foregroundColor(Color.white.opacity(0.7))
 
             if cleaner.movedToTrashKB > 1024 {
-                Text("Instaleri (\(formatKB(cleaner.movedToTrashKB))) su u Kanti – isprazni je kad provjeriš.")
+                Text("Installers (\(formatKB(cleaner.movedToTrashKB))) are in the Trash – empty it once you have checked.")
                     .font(.system(size: 11))
                     .foregroundColor(Color.white.opacity(0.5))
                     .multilineTextAlignment(.center)
@@ -411,11 +411,11 @@ struct DoneText: View {
 
             if cleaner.needsFullDiskAccess {
                 VStack(spacing: 4) {
-                    Text("Kanta nije ispražnjena – aplikaciji treba Full Disk Access.")
+                    Text("The Trash was not emptied – the app needs Full Disk Access.")
                         .font(.system(size: 11))
                         .foregroundColor(Color.brandAmber)
                         .multilineTextAlignment(.center)
-                    Button("Otvori podešavanja") {
+                    Button("Open Settings") {
                         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
                             NSWorkspace.shared.open(url)
                         }
@@ -434,7 +434,7 @@ struct FailedText: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            Text("Nešto nije u redu")
+            Text("Something went wrong")
                 .font(.system(size: 20, weight: .semibold, design: .rounded))
             Text(message)
                 .font(.system(size: 12))
@@ -450,24 +450,24 @@ struct BottomButton: View {
     var body: some View {
         switch cleaner.phase {
         case .idle:
-            PillButton(title: "Očisti", colors: [.brandAqua, .brandViolet]) { cleaner.start() }
+            PillButton(title: "Clean", colors: [.brandAqua, .brandViolet]) { cleaner.start() }
                 .keyboardShortcut(.defaultAction)
         case .scanning, .cleaning:
-            Text("Ne zatvaraj prozor dok ne završi")
+            Text("Keep this window open until it finishes")
                 .font(.system(size: 11))
                 .foregroundColor(Color.white.opacity(0.4))
                 .frame(height: 46)
         case .done:
-            PillButton(title: "Gotovo", colors: [.brandMint, .brandAqua]) { NSApp.terminate(nil) }
+            PillButton(title: "Done", colors: [.brandMint, .brandAqua]) { NSApp.terminate(nil) }
                 .keyboardShortcut(.defaultAction)
         case .failed:
-            PillButton(title: "Pokušaj ponovo", colors: [.brandAmber, .brandViolet]) { cleaner.reset() }
+            PillButton(title: "Try again", colors: [.brandAmber, .brandViolet]) { cleaner.reset() }
         }
     }
 }
 
-// Bez @State: na novijim SDK-ovima @State je makro koji Command Line Tools nemaju.
-// Efekat pritiska ide preko ButtonStyle-a (configuration.isPressed).
+// No @State: on newer SDKs @State is a macro that Command Line Tools do not include.
+// The press effect goes through a ButtonStyle (configuration.isPressed).
 struct PillButton: View {
     let title: String
     let colors: [Color]

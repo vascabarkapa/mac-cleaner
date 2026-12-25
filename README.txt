@@ -1,23 +1,23 @@
 Mac Cleaner
 ===========
 
-Napravi aplikaciju (jednom):
-  1. Otvori Terminal u ovom folderu
+Build the app (once):
+  1. Open Terminal in this folder
   2. bash build.sh
-     (ako javi da nema swiftc:  xcode-select --install, pa ponovo)
-  3. Prevuci "build/Mac Cleaner.app" u Applications
+     (if it says there is no swiftc:  xcode-select --install, then try again)
+  3. Drag "build/Mac Cleaner.app" to Applications
 
-Korišćenje: otvori aplikaciju → klikni "Očisti" → sačekaj → piše koliko je oslobođeno.
+Usage: open the app → click "Clean" → wait → it shows how much space was freed.
 
-Aplikacija pokreće mac-cleaner.sh --all: briše sve što skripta zna da počisti, bez pitanja.
-Nikad ne dira: dokumente, slike, iPhone backupe, Messages, Mail, Xcode Archives,
-Docker kontejnere/volume-e, node_modules projekata mijenjanih u zadnjih 30 dana,
-keš aplikacija koje su upaljene. Instaleri iz Downloads idu u Kantu.
+The app runs mac-cleaner.sh --all: it deletes everything the script can clean, without asking.
+It never touches: documents, photos, iPhone backups, Messages, Mail, Xcode Archives,
+Docker containers/volumes, node_modules of projects changed in the last 30 days,
+caches of apps that are running. Installers in Downloads go to the Trash.
 
-Savjet: System Settings → Privacy & Security → Full Disk Access → dodaj "Mac Cleaner",
-da ne pita za Documents/Downloads i da može da isprazni Kantu.
+Tip: System Settings → Privacy & Security → Full Disk Access → add "Mac Cleaner",
+so it does not ask for Documents/Downloads and can empty the Trash.
 
-Skripta radi i sama iz Terminala:
-  ./mac-cleaner.sh           pregled, ništa ne briše
-  ./mac-cleaner.sh --clean   čišćenje uz pitanja
-  ./mac-cleaner.sh --all     sve, bez pitanja
+The script also works on its own from Terminal:
+  ./mac-cleaner.sh           preview, deletes nothing
+  ./mac-cleaner.sh --clean   clean, asking first
+  ./mac-cleaner.sh --all     everything, without asking

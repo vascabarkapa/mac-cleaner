@@ -1,29 +1,29 @@
 #!/bin/bash
 # =============================================================
-#  mac-cleaner.sh – pregled i bezbjedno čišćenje prostora na Macu
+#  mac-cleaner.sh – review and safely free up disk space on a Mac
 #
-#  Upotreba:
-#    ./mac-cleaner.sh                 pregled (DRY RUN) – ništa se ne briše
-#    ./mac-cleaner.sh --clean         pregled, pa čišćenje uz potvrdu
-#    ./mac-cleaner.sh --clean --yes   sigurna grupa bez pitanja; stavke iz
-#                                     „pregledaj” se uvijek pitaju pojedinačno
-#    ./mac-cleaner.sh --all           briše SVE što skripta zna da očisti, bez
-#                                     pitanja (to koristi aplikacija)
-#    --days N                         node_modules samo iz projekata koje
-#                                     nisi dirao N+ dana (podrazumijevano 30)
+#  Usage:
+#    ./mac-cleaner.sh                 preview (DRY RUN) – nothing is deleted
+#    ./mac-cleaner.sh --clean         preview, then clean with confirmation
+#    ./mac-cleaner.sh --clean --yes   safe group without asking; items under
+#                                     "review" are always asked one by one
+#    ./mac-cleaner.sh --all           deletes EVERYTHING the script can clean,
+#                                     without asking (this is what the app uses)
+#    --days N                         node_modules only from projects you have
+#                                     not touched for N+ days (default 30)
 #
-#  Sigurnost:
-#    • radi samo unutar tvog home foldera i odbija da radi kao root (sudo)
-#    • NIKAD ne dira: iPhone backupe, Messages, Mail, Photos, dokumente,
-#      Xcode Archives, Docker kontejnere i volume-e
-#    • instalere (.dmg/.pkg) iz Downloads premješta u Kantu – mogu se vratiti
-#    • preskače keš aplikacija koje su upaljene
-#    • node_modules dira samo u pravim projektima (pored je package.json),
-#      ne u skrivenim folderima, aplikacijama ni VS Code ekstenzijama
-#    • spisak obrisanog ide u ~/Library/Logs/mac-cleaner/
+#  Safety:
+#    • works only inside your home folder and refuses to run as root (sudo)
+#    • NEVER touches: iPhone backups, Messages, Mail, Photos, documents,
+#      Xcode Archives, Docker containers and volumes
+#    • installers (.dmg/.pkg) in Downloads are moved to the Trash – restorable
+#    • skips the caches of apps that are running
+#    • only removes node_modules from real projects (next to a package.json),
+#      not from hidden folders, applications or VS Code extensions
+#    • a list of what was deleted goes to ~/Library/Logs/mac-cleaner/
 #
-#  Savjet: daj Terminalu Full Disk Access (System Settings → Privacy &
-#  Security → Full Disk Access) da vidi Kantu, Mail i Messages.
+#  Tip: give Terminal Full Disk Access (System Settings → Privacy &
+#  Security → Full Disk Access) so it can see the Trash, Mail and Messages.
 # =============================================================
 
 set -u
@@ -33,7 +33,7 @@ export LC_NUMERIC=C
 TAB=$'\t'
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 
-# ---------- opcije ----------
+# ---------- options ----------
 
 MODE=dry; YES=0; ALL=0; MACHINE=0; NM_DAYS=30
 while [ $# -gt 0 ]; do
@@ -46,25 +46,25 @@ while [ $# -gt 0 ]; do
     -h|--help)
       awk 'NR>2 && /^#/ { if ($0 ~ /=====/) exit; sub(/^# ?/, ""); print; next } NR>2 { exit }' "$0"
       exit 0 ;;
-    *) fail "Nepoznata opcija: $1   (pomoć: $0 --help)" ;;
+    *) fail "Unknown option: $1   (help: $0 --help)" ;;
   esac
   shift
 done
 
-case "$NM_DAYS" in ''|*[!0-9]*) fail "--days traži broj dana, npr. --days 60" ;; esac
+case "$NM_DAYS" in ''|*[!0-9]*) fail "--days needs a number of days, e.g. --days 60" ;; esac
 
-# ---------- provjere prije bilo čega ----------
+# ---------- checks before anything else ----------
 
-[ "$(uname -s)" = Darwin ] || fail "Ova skripta radi samo na macOS-u."
-[ "$(id -u)" -ne 0 ]       || fail "Ne pokreći je sa sudo – ne treba joj root, a ovako je bezbjednije."
+[ "$(uname -s)" = Darwin ] || fail "This script only runs on macOS."
+[ "$(id -u)" -ne 0 ]       || fail "Do not run this with sudo – it does not need root, and it is safer without it."
 
 H="${HOME%/}"
 case "$H" in
-  ''|/|/var/root|/private/var/root|/System|/System/*) fail "HOME ($HOME) nije ispravan, prekidam." ;;
+  ''|/|/var/root|/private/var/root|/System|/System/*) fail "HOME ($HOME) is not valid, aborting." ;;
 esac
-{ [ -d "$H" ] && [ -O "$H" ]; } || fail "HOME ($H) ne postoji ili nije tvoj, prekidam."
+{ [ -d "$H" ] && [ -O "$H" ]; } || fail "HOME ($H) does not exist or is not yours, aborting."
 
-# pokrenuto iz aplikacije (Finder) PATH je skraćen – dodaj uobičajena mjesta za alate
+# when launched from the app (Finder), PATH is shortened – add the usual tool locations
 NVM_BIN=$(ls -d "$H"/.nvm/versions/node/*/bin 2>/dev/null | tail -1)
 for d in /opt/homebrew/bin /opt/homebrew/sbin /usr/local/bin "$H/.cargo/bin" "$H/go/bin" /usr/local/go/bin \
          "$H/Library/pnpm" "$H/.volta/bin" "$NVM_BIN" /Applications/Docker.app/Contents/Resources/bin; do
@@ -73,9 +73,9 @@ for d in /opt/homebrew/bin /opt/homebrew/sbin /usr/local/bin "$H/.cargo/bin" "$H
 done
 export PATH
 
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/mac-cleaner.XXXXXX") || fail "Ne mogu da napravim privremeni folder."
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/mac-cleaner.XXXXXX") || fail "Cannot create a temporary folder."
 trap 'rm -rf "$TMP"' EXIT
-trap 'printf "\n%s\n" "Prekinuto." >&2; exit 130' INT TERM
+trap 'printf "\n%s\n" "Interrupted." >&2; exit 130' INT TERM
 
 if [ -t 1 ]; then
   B=$'\033[1m'; G=$'\033[32m'; Y=$'\033[33m'; C=$'\033[36m'; D=$'\033[2m'; N=$'\033[0m'
@@ -83,20 +83,20 @@ else
   B=; G=; Y=; C=; D=; N=
 fi
 
-# ---------- pomoćne funkcije ----------
+# ---------- helper functions ----------
 
 human() { awk -v k="${1:-0}" 'BEGIN{if(k<0)k=0;split("KB MB GB TB",u," ");i=1;while(k>=1024&&i<4){k/=1024;i++};printf "%.1f %s",k,u[i]}'; }
 free_kb() { df -k / | awk 'NR==2{print $4}'; }
 has() { command -v "$1" >/dev/null 2>&1; }
 tilde() { case "$1" in "$H"/*) printf '~/%s' "${1#"$H"/}" ;; *) printf '%s' "$1" ;; esac; }
 
-# linije za aplikaciju (samo sa --machine)
+# lines for the app (only with --machine)
 emit() { [ "$MACHINE" -eq 1 ] && printf '@%s\n' "$*"; return 0; }
 
-status()       { emit STATUS "$1"; [ -t 2 ] && printf '\r\033[K%s→ mjerim: %s%s' "$D" "$1" "$N" >&2; return 0; }
+status()       { emit STATUS "$1"; [ -t 2 ] && printf '\r\033[K%s→ measuring: %s%s' "$D" "$1" "$N" >&2; return 0; }
 clear_status() { [ -t 2 ] && printf '\r\033[K' >&2; return 0; }
 
-# zbir veličina (KB) za sve postojeće putanje
+# total size (KB) of all existing paths
 size_kb() {
   local p s t=0
   for p in "$@"; do
@@ -107,20 +107,20 @@ size_kb() {
   echo "$t"
 }
 
-# zbir veličina za putanje iz fajla (jedna po liniji)
+# total size of the paths listed in a file (one per line)
 size_list_kb() {
   [ -s "$1" ] || { echo 0; return; }
   tr '\n' '\0' < "$1" | xargs -0 du -sk 2>/dev/null | awk '{s+=$1} END{print s+0}'
 }
 
-# putanja mora biti unutar $HOME, bez ".." trikova
+# path must be inside $HOME, with no ".." tricks
 in_home() {
   case "$1" in "$H"/?*) ;; *) return 1 ;; esac
   case "$1" in */../*|*/..|*/./*) return 1 ;; esac
   return 0
 }
 
-# obriši SADRŽAJ foldera (sam folder ostaje)
+# delete the CONTENTS of a folder (the folder itself stays)
 empty_dir() {
   in_home "$1" || return 0
   { [ -d "$1" ] && [ ! -L "$1" ]; } || return 0
@@ -128,7 +128,7 @@ empty_dir() {
   return 0
 }
 
-# obriši folder/fajl
+# delete a folder/file
 remove_path() {
   in_home "$1" || return 0
   { [ -e "$1" ] || [ -L "$1" ]; } || return 0
@@ -136,7 +136,7 @@ remove_path() {
   return 0
 }
 
-# premjesti fajl u Kantu (može se vratiti)
+# move a file to the Trash (can be restored)
 to_trash() {
   local f=$1 base dest
   in_home "$f" || return 1
@@ -146,15 +146,15 @@ to_trash() {
   mv -n "$f" "$dest" 2>/dev/null && [ ! -e "$f" ]
 }
 
-ask() {   # ask "pitanje" → 0 ako je odgovor da
+ask() {   # ask "question" → 0 if the answer is yes
   local a=""
   printf '%s' "$1"
   [ -t 0 ] && { IFS= read -r a || a=""; }
-  case "$a" in d|D|da|Da|DA|y|Y|yes) return 0 ;; esac
+  case "$a" in y|Y|yes|Yes|YES) return 0 ;; esac
   return 1
 }
 
-# ---------- upaljene aplikacije ----------
+# ---------- running apps ----------
 
 WATCH_APPS="Safari,Google Chrome,Firefox,Arc,Brave Browser,Microsoft Edge,Slack,Discord,Visual Studio Code,Cursor,Xcode,Android Studio"
 app_running() { pgrep -f "/$1\\.app/Contents/MacOS/" >/dev/null 2>&1; }
@@ -164,7 +164,7 @@ running_apps() {
   printf '%s' "$out"
 }
 
-# imena foldera u ~/Library/Caches koja pripadaju upaljenim aplikacijama
+# names of folders in ~/Library/Caches that belong to running apps
 cache_skip_names() {
   has lsappinfo || return 0
   lsappinfo list 2>/dev/null | sed -n 's/.*bundleID="\([^"]*\)".*/\1/p' | while IFS= read -r id; do
@@ -178,20 +178,20 @@ cache_skip_names() {
   done | sort -u
 }
 
-# keš u ~/Library/Caches koji se nikad ne dira (iCloud, preuzimanja u toku)
+# caches in ~/Library/Caches that are never touched (iCloud, downloads in progress)
 CACHE_KEEP="CloudKit com.apple.bird com.apple.cloudd com.apple.nsurlsessiond com.apple.iCloudHelper"
 cache_keep() { case " $CACHE_KEEP " in *" $1 "*) return 0 ;; esac; return 1; }
 
-# ---------- spisak stavki ----------
-# grupa 1 = sigurno, grupa 2 = pregledaj (pita se svaka posebno)
+# ---------- item list ----------
+# group 1 = safe, group 2 = review (each item is asked about separately)
 
 CNT=0
-reg() {   # reg <id> <grupa> <kb> <naziv> <napomena>
-  [ "${3:-0}" -gt 1024 ] 2>/dev/null || return 0   # ignoriši < 1 MB
+reg() {   # reg <id> <group> <kb> <label> <note>
+  [ "${3:-0}" -gt 1024 ] 2>/dev/null || return 0   # ignore < 1 MB
   IT_ID[$CNT]=$1; IT_GRP[$CNT]=$2; IT_KB[$CNT]=$3; IT_LBL[$CNT]=$4; IT_NOTE[$CNT]=$5; IT_SEL[$CNT]=0
   CNT=$((CNT + 1))
 }
-manual() {  # samo informativno – skripta ovo ne briše
+manual() {  # informational only – the script does not delete this
   [ "${2:-0}" -gt 1024 ] 2>/dev/null || return 0
   printf '%s\t%s\t%s\n' "$2" "$1" "$3" >> "$TMP/manual"
 }
@@ -210,60 +210,60 @@ group_rows() {
 }
 
 # =============================================================
-#  MJERENJE
+#  MEASURING
 # =============================================================
 
 : > "$TMP/manual"; : > "$TMP/notes"
 
 echo
 if [ "$MODE" = dry ]; then
-  echo "${B}🧹 Mac cleaner${N}  ${D}pregled – ništa se ne briše${N}"
+  echo "${B}🧹 Mac cleaner${N}  ${D}preview – nothing is deleted${N}"
 else
-  echo "${B}🧹 Mac cleaner${N}  ${D}čišćenje – sve se prvo pita${N}"
+  echo "${B}🧹 Mac cleaner${N}  ${D}cleaning – asks before everything${N}"
 fi
 read -r DISK_TOTAL DISK_FREE < <(df -k / | awk 'NR==2{print $2, $4}')
-echo "Disk: $(human "$DISK_TOTAL"), slobodno: ${B}$(human "$DISK_FREE")${N}"
+echo "Disk: $(human "$DISK_TOTAL"), free: ${B}$(human "$DISK_FREE")${N}"
 
 NO_FDA=0
 for p in "$H/.Trash" "$H/Library/Messages" "$H/Library/Mail"; do
   if [ -d "$p" ] && ! ls "$p" >/dev/null 2>&1; then NO_FDA=1; fi
 done
 if [ "$NO_FDA" -eq 1 ]; then
-  echo "${Y}⚠ Nema Full Disk Access – Kanta, Mail i Messages neće biti izmjereni.${N}"
+  echo "${Y}⚠ No Full Disk Access – Trash, Mail and Messages will not be measured.${N}"
   emit WARN fda
 fi
 
-# ---------- 1) sigurno ----------
+# ---------- 1) safe ----------
 
-status "Kanta"
-reg trash 1 "$(size_kb "$H/.Trash")" "Kanta za smeće" "trajno prazni Kantu"
-status "logovi"
-reg logs 1 "$(size_kb "$H/Library/Logs")" "Logovi (~/Library/Logs)" "logovi i izvještaji o padu aplikacija"
+status "Trash"
+reg trash 1 "$(size_kb "$H/.Trash")" "Trash" "permanently empties the Trash"
+status "logs"
+reg logs 1 "$(size_kb "$H/Library/Logs")" "Logs (~/Library/Logs)" "logs and app crash reports"
 status "Xcode DerivedData"
 reg derived 1 "$(size_kb "$H/Library/Developer/Xcode/DerivedData")" "Xcode DerivedData" \
-  "Xcode ga ponovo napravi pri sljedećem buildu"
+  "Xcode recreates it on the next build"
 
-# keš alata – ako je unutar ~/Library/Caches, oduzima se od „ostalog keša”
+# tool caches – if inside ~/Library/Caches, subtracted from the "other caches"
 CACHE_SUB=0
-tool() {  # tool <id> <kb> <putanja> <naziv> <napomena>
+tool() {  # tool <id> <kb> <path> <label> <note>
   case "$3" in "$H/Library/Caches/"*) CACHE_SUB=$((CACHE_SUB + $2)) ;; esac
   reg "$1" 1 "$2" "$4" "$5"
 }
 
 if has brew; then
   status "Homebrew"; p=$(brew --cache 2>/dev/null)
-  tool brew "$(size_kb "$p")" "$p" "Homebrew keš" "brew cleanup --prune=all (briše i stare verzije paketa)"
+  tool brew "$(size_kb "$p")" "$p" "Homebrew cache" "brew cleanup --prune=all (also removes old package versions)"
 fi
 status "npm"; p="$H/.npm/_cacache"
-tool npm "$(size_kb "$p")" "$p" "npm keš" "npm cache clean --force"
+tool npm "$(size_kb "$p")" "$p" "npm cache" "npm cache clean --force"
 if has pnpm; then
   status "pnpm"; p=$(pnpm store path 2>/dev/null)
-  tool pnpm "$(size_kb "$p")" "$p" "pnpm store (najviše)" "pnpm store prune – briše samo pakete koje nijedan projekat ne koristi"
+  tool pnpm "$(size_kb "$p")" "$p" "pnpm store (at most)" "pnpm store prune – only removes packages no project uses"
 fi
 status "Gradle"; p="$H/.gradle/caches"
-tool gradle "$(size_kb "$p")" "$p" "Gradle keš" "ponovo se skida pri buildu; preskače se ako Gradle daemon radi"
+tool gradle "$(size_kb "$p")" "$p" "Gradle cache" "downloaded again on build; skipped if the Gradle daemon is running"
 status "Cargo"; p="$H/.cargo/registry/cache"
-tool cargo "$(size_kb "$p")" "$p" "Cargo registry keš" "ponovo se skida pri buildu"
+tool cargo "$(size_kb "$p")" "$p" "Cargo registry cache" "downloaded again on build"
 
 CONDA_BIN=""
 for c in "${CONDA_EXE:-}" "$(command -v conda 2>/dev/null)" \
@@ -273,7 +273,7 @@ for c in "${CONDA_EXE:-}" "$(command -v conda 2>/dev/null)" \
 done
 if [ -n "$CONDA_BIN" ]; then
   status "Conda"; p="$(dirname "$(dirname "$CONDA_BIN")")/pkgs"
-  tool conda "$(size_kb "$p")" "$p" "Conda paketi (najviše)" "conda clean --all – samo nekorišćeni paketi i arhive"
+  tool conda "$(size_kb "$p")" "$p" "Conda packages (at most)" "conda clean --all – only unused packages and archives"
 fi
 
 ELECTRON="Slack|Slack/Cache
@@ -293,27 +293,27 @@ while IFS='|' read -r _ sub; do
 done <<EOF
 $ELECTRON
 EOF
-reg electron 1 "$kb" "Keš Slack / Discord / VS Code / Cursor" "aplikacije ga ponovo naprave; upaljene se preskaču"
+reg electron 1 "$kb" "Slack / Discord / VS Code / Cursor cache" "apps recreate it; running apps are skipped"
 
 status "~/Library/Caches"
 for k in $CACHE_KEEP; do CACHE_SUB=$((CACHE_SUB + $(size_kb "$H/Library/Caches/$k"))); done
-reg caches 1 "$(( $(size_kb "$H/Library/Caches") - CACHE_SUB ))" "Keš aplikacija (~/Library/Caches)" \
-  "aplikacije ga same ponovo naprave; keš upaljenih se preskače"
+reg caches 1 "$(( $(size_kb "$H/Library/Caches") - CACHE_SUB ))" "App caches (~/Library/Caches)" \
+  "apps recreate them; caches of running apps are skipped"
 
-# ---------- jedan prolaz kroz home: node_modules, .turbo, fajlovi > 1 GB ----------
+# ---------- one pass over home: node_modules, .turbo, files > 1 GB ----------
 
-status "projekti i veliki fajlovi u home folderu (može potrajati)"
+status "projects and large files in the home folder (may take a while)"
 find "$H" -xdev \( -path "$H/Library" -o -path "$H/.Trash" -o -name '*.app' \
             -o -name '*.photoslibrary' -o -name '*.musiclibrary' -o -name '*.tvlibrary' \) -prune \
   -o -type d \( -name node_modules -o -name .turbo \) -prune -print \
   -o -type f -size +1G -print 2>/dev/null > "$TMP/scan"
 
-# projekat je „aktivan” ako je neki njegov fajl mijenjan u zadnjih NM_DAYS dana
+# a project is "active" if any of its files changed in the last NM_DAYS days
 proj_active() {
   [ -n "$(find "$1" -maxdepth 3 \( -name node_modules -o -name .git -o -name .turbo -o -name .next \) -prune \
           -o -type f ! -name .DS_Store -mtime -"$NM_DAYS" -print -quit 2>/dev/null)" ]
 }
-# relativna putanja projekta je u skrivenom folderu ili u ~/Applications?
+# is the project's relative path in a hidden folder or in ~/Applications?
 off_limits() { case "$1" in .*|*/.*|Applications|Applications/*) return 0 ;; esac; return 1; }
 
 : > "$TMP/nm"; : > "$TMP/turbo"; : > "$TMP/big"
@@ -340,21 +340,21 @@ while IFS= read -r p; do
   fi
 done < "$TMP/scan"
 
-status "Turborepo keš"
-reg turbo 1 "$(size_list_kb "$TMP/turbo")" "Turborepo keš (.turbo/cache)" "turbo ga ponovo napravi"
+status "Turborepo cache"
+reg turbo 1 "$(size_list_kb "$TMP/turbo")" "Turborepo cache (.turbo/cache)" "turbo recreates it"
 
-# ---------- 2) pregledaj prije brisanja ----------
+# ---------- 2) review before deleting ----------
 
-status "Downloads instaleri"
+status "Downloads installers"
 find "$H/Downloads" -mindepth 1 -maxdepth 1 -type f \( -iname '*.dmg' -o -iname '*.pkg' \) -print 2>/dev/null > "$TMP/inst"
-reg installers 2 "$(size_list_kb "$TMP/inst")" "Downloads: instaleri (.dmg/.pkg)" \
-  "premještaju se u Kantu – možeš ih vratiti"
+reg installers 2 "$(size_list_kb "$TMP/inst")" "Downloads: installers (.dmg/.pkg)" \
+  "moved to the Trash – you can restore them"
 
 status "node_modules"
 NM_COUNT=$(grep -c . "$TMP/nm" 2>/dev/null || true)
-NM_NOTE="vraćaš ih sa npm/pnpm/yarn install"
-[ "$NM_ACTIVE" -gt 0 ] && NM_NOTE="$NM_NOTE; $NM_ACTIVE aktivnih projekata se ne dira"
-reg nodemods 2 "$(size_list_kb "$TMP/nm")" "node_modules ($NM_COUNT projekata nediranih ${NM_DAYS}+ dana)" "$NM_NOTE"
+NM_NOTE="restore them with npm/pnpm/yarn install"
+[ "$NM_ACTIVE" -gt 0 ] && NM_NOTE="$NM_NOTE; $NM_ACTIVE active project(s) left alone"
+reg nodemods 2 "$(size_list_kb "$TMP/nm")" "node_modules ($NM_COUNT project(s) untouched for ${NM_DAYS}+ days)" "$NM_NOTE"
 
 DOCKER_OK=0
 if has docker; then
@@ -369,60 +369,60 @@ if has docker; then
         s+=n*m
       }
       END { printf "%d", s*1000/1024 }')
-    reg docker 2 "${kb:-0}" "Docker: nekorišćeni image-i i build keš" \
-      "kontejneri i volume-i OSTAJU; image-i se po potrebi ponovo skidaju"
+    reg docker 2 "${kb:-0}" "Docker: unused images and build cache" \
+      "containers and volumes STAY; images are downloaded again when needed"
   else
-    note "Docker nije upaljen – upali Docker Desktop i pokreni skriptu ponovo za Docker dio."
+    note "Docker is not running – start Docker Desktop and run the script again for the Docker part."
   fi
 fi
 
 if [ -d "$H/.cache" ] && [ ! -L "$H/.cache" ]; then
   status "~/.cache"
   find "$H/.cache" -mindepth 1 -maxdepth 1 -exec du -sk {} + 2>/dev/null | sort -nr > "$TMP/dotcache"
-  reg dotcache 2 "$(awk '{s+=$1} END{print s+0}' "$TMP/dotcache")" "~/.cache (modeli, alati…)" \
-    "biraš podfoldere; npr. HuggingFace modeli se ponovo skidaju (dugo)"
+  reg dotcache 2 "$(awk '{s+=$1} END{print s+0}' "$TMP/dotcache")" "~/.cache (models, tools…)" \
+    "you pick subfolders; e.g. HuggingFace models have to be downloaded again (slow)"
 fi
 
 status "Xcode DeviceSupport"
 reg devsupport 2 "$(size_kb "$H/Library/Developer/Xcode/iOS DeviceSupport" "$H/Library/Developer/Xcode/watchOS DeviceSupport")" \
-  "Xcode DeviceSupport" "Xcode ga ponovo skine kad povežeš uređaj"
+  "Xcode DeviceSupport" "Xcode downloads it again when you connect a device"
 
-# simctl samo ako simulatori postoje (inače xcrun može da otvori instalaciju alata)
+# simctl only if simulators exist (otherwise xcrun may open the tools installer)
 if [ -d "$H/Library/Developer/CoreSimulator/Devices" ] && has xcrun; then
-  status "iOS simulatori"
+  status "iOS simulators"
   xcrun simctl list devices unavailable 2>/dev/null \
     | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}' > "$TMP/sims"
   kb=0
   while IFS= read -r u; do kb=$((kb + $(size_kb "$H/Library/Developer/CoreSimulator/Devices/$u"))); done < "$TMP/sims"
-  reg sims 2 "$kb" "Nedostupni iOS simulatori" "xcrun simctl delete unavailable – simulatori za iOS verzije koje više nemaš"
+  reg sims 2 "$kb" "Unavailable iOS simulators" "xcrun simctl delete unavailable – simulators for iOS versions you no longer have"
 fi
 
 if has go; then
-  status "Go moduli"; p=$(go env GOMODCACHE 2>/dev/null); [ -n "$p" ] || p="$H/go/pkg/mod"
-  reg gomod 2 "$(size_kb "$p")" "Go moduli" "go clean -modcache – ponovo se skidaju pri buildu"
+  status "Go modules"; p=$(go env GOMODCACHE 2>/dev/null); [ -n "$p" ] || p="$H/go/pkg/mod"
+  reg gomod 2 "$(size_kb "$p")" "Go modules" "go clean -modcache – downloaded again on build"
 fi
 
-status "iOS update fajlovi"
+status "iOS update files"
 reg iosupd 2 "$(size_kb "$H/Library/iTunes/iPhone Software Updates" "$H/Library/iTunes/iPad Software Updates")" \
-  "Stari iOS/iPadOS update fajlovi" "Finder ih ponovo skine ako zatreba"
+  "Old iOS/iPadOS update files" "Finder downloads them again if needed"
 
-# ---------- 3) samo informativno ----------
+# ---------- 3) informational only ----------
 
-status "stari fajlovi u Downloads"
-manual "Downloads: starije od 90 dana" \
+status "old files in Downloads"
+manual "Downloads: older than 90 days" \
   "$(find "$H/Downloads" -mindepth 1 -maxdepth 1 -mtime +90 ! -iname '*.dmg' ! -iname '*.pkg' -exec du -sk {} + 2>/dev/null | awk '{s+=$1} END{print s+0}')" \
-  "open ~/Downloads – sortiraj po datumu i pregledaj"
+  "open ~/Downloads – sort by date and review"
 status "Xcode Archives"
 manual "Xcode Archives" "$(size_kb "$H/Library/Developer/Xcode/Archives")" \
-  "Xcode → Window → Organizer (čuvaj arhive verzija koje su objavljene)"
-status "iPhone backupi"
-manual "iPhone/iPad backupi" "$(size_kb "$H/Library/Application Support/MobileSync/Backup")" \
-  "Finder → tvoj uređaj → Manage Backups"
+  "Xcode → Window → Organizer (keep the archives of released versions)"
+status "iPhone backups"
+manual "iPhone/iPad backups" "$(size_kb "$H/Library/Application Support/MobileSync/Backup")" \
+  "Finder → your device → Manage Backups"
 status "Mail"
-manual "Mail prilozi" "$(size_kb "$H/Library/Containers/com.apple.mail/Data/Library/Mail Downloads")" \
-  "zatvori Mail pa obriši sadržaj foldera ručno"
+manual "Mail attachments" "$(size_kb "$H/Library/Containers/com.apple.mail/Data/Library/Mail Downloads")" \
+  "quit Mail, then delete the contents of the folder by hand"
 status "Messages"
-manual "Messages prilozi" "$(size_kb "$H/Library/Messages/Attachments")" \
+manual "Messages attachments" "$(size_kb "$H/Library/Messages/Attachments")" \
   "Messages → Settings → Keep messages: 1 Year"
 
 TMS=$(tmutil listlocalsnapshots / 2>/dev/null | grep -c 'com.apple' || true)
@@ -430,11 +430,11 @@ TMS=$(tmutil listlocalsnapshots / 2>/dev/null | grep -c 'com.apple' || true)
 clear_status
 
 # =============================================================
-#  IZVJEŠTAJ
+#  REPORT
 # =============================================================
 
 GROUP_SUM=0
-print_group() {   # print_group <grupa> <naslov> <boja>
+print_group() {   # print_group <group> <title> <color>
   local list idx sum=0
   GROUP_SUM=0
   list=$(group_rows "$1")
@@ -446,18 +446,18 @@ print_group() {   # print_group <grupa> <naslov> <boja>
     printf '  %10s  %s↳ %s%s\n' '' "$D" "${IT_NOTE[$idx]}" "$N"
     sum=$((sum + IT_KB[idx]))
   done
-  printf '  %10s  %sukupno%s\n' "$(human "$sum")" "$B" "$N"
+  printf '  %10s  %stotal%s\n' "$(human "$sum")" "$B" "$N"
   GROUP_SUM=$sum
 }
 
-print_group 1 "✅ SIGURNO (keš, smeće, logovi – sve se ponovo napravi)" "$G"
+print_group 1 "✅ SAFE (caches, Trash, logs – recreated as needed)" "$G"
 SAFE=$GROUP_SUM
-print_group 2 "🔍 PREGLEDAJ (pita se svaka stavka posebno)" "$Y"
+print_group 2 "🔍 REVIEW (each item is asked about separately)" "$Y"
 REVIEW=$GROUP_SUM
 
 if [ -s "$TMP/manual" ]; then
   echo
-  echo "${B}${C}📋 RUČNO – skripta ovo nikad ne briše${N}"
+  echo "${B}${C}📋 MANUAL – the script never deletes these${N}"
   sort -nr "$TMP/manual" | while IFS="$TAB" read -r kb label hint; do
     printf '  %10s  %s\n' "$(human "$kb")" "$label"
     printf '  %10s  %s↳ %s%s\n' '' "$D" "$hint" "$N"
@@ -466,7 +466,7 @@ fi
 
 if [ -s "$TMP/big" ]; then
   echo
-  echo "${B}${C}📦 Najveći fajlovi (>1 GB) van ~/Library – samo informativno${N}"
+  echo "${B}${C}📦 Largest files (>1 GB) outside ~/Library – informational only${N}"
   tr '\n' '\0' < "$TMP/big" | xargs -0 du -sk 2>/dev/null | sort -nr | head -10 \
     | while IFS="$TAB" read -r kb path; do
         printf '  %10s  %s\n' "$(human "$kb")" "$(tilde "$path")"
@@ -474,7 +474,7 @@ if [ -s "$TMP/big" ]; then
 fi
 
 if [ "${TMS:-0}" -gt 0 ]; then
-  note "Time Machine lokalni snapshotovi: $TMS – macOS ih sam briše kad zatreba prostor."
+  note "Time Machine local snapshots: $TMS – macOS deletes them itself when space is needed."
 fi
 if [ -s "$TMP/notes" ]; then
   echo
@@ -483,74 +483,74 @@ fi
 
 echo
 echo "${B}──────────────────────────────────────────────${N}"
-printf '  Sigurno:            %s%s%s\n' "$G$B" "$(human "$SAFE")" "$N"
-printf '  Uz pregled još:     %s%s%s\n' "$Y$B" "$(human "$REVIEW")" "$N"
-printf '  Ukupan potencijal:  %s%s%s  (slobodno %s → do %s)\n' "$B" "$(human $((SAFE + REVIEW)))" "$N" \
+printf '  Safe:               %s%s%s\n' "$G$B" "$(human "$SAFE")" "$N"
+printf '  After review:       %s%s%s\n' "$Y$B" "$(human "$REVIEW")" "$N"
+printf '  Total potential:    %s%s%s  (free %s → up to %s)\n' "$B" "$(human $((SAFE + REVIEW)))" "$N" \
   "$(human "$DISK_FREE")" "$(human $((DISK_FREE + SAFE + REVIEW)))"
 echo "${B}──────────────────────────────────────────────${N}"
 
 if [ "$MODE" = dry ]; then
-  echo "${D}Ništa nije obrisano. Za čišćenje pokreni: $0 --clean${N}"
+  echo "${D}Nothing was deleted. To clean, run: $0 --clean${N}"
   echo
   exit 0
 fi
 
 # =============================================================
-#  ČIŠĆENJE
+#  CLEANING
 # =============================================================
 
-[ "$CNT" -gt 0 ] || { echo "Nema ničeg vrijednog čišćenja. 🎉"; emit RESULT 0 "$DISK_FREE" "$DISK_FREE" 0; exit 0; }
+[ "$CNT" -gt 0 ] || { echo "Nothing worth cleaning. 🎉"; emit RESULT 0 "$DISK_FREE" "$DISK_FREE" 0; exit 0; }
 if [ ! -t 0 ] && [ "$YES" -ne 1 ]; then
-  echo "Za čišćenje pokreni skriptu u Terminalu (ili dodaj --yes za samo sigurnu grupu)."
+  echo "To clean, run the script in Terminal (or add --yes for the safe group only)."
   exit 1
 fi
 
-# ---------- upaljene aplikacije ----------
+# ---------- running apps ----------
 
 RUN=$(running_apps)
 if [ -n "$RUN" ] && [ "$ALL" -ne 1 ]; then
   echo
-  echo "${Y}Upaljeno:${N} $RUN"
-  echo "  Najbolje ih zatvori. Ako ostanu upaljene, njihov keš se preskače."
+  echo "${Y}Running:${N} $RUN"
+  echo "  It is best to quit them. If they stay open, their caches are skipped."
   if [ -t 0 ]; then
     while :; do
-      printf '  Zatvori ih pa pritisni Enter (ili upiši s za nastavak svejedno): '
+      printf '  Quit them, then press Enter (or type s to skip this step): '
       a=""; IFS= read -r a || break
       case "$a" in s|S) break ;; esac
       RUN=$(running_apps)
-      [ -z "$RUN" ] && { echo "  ${G}✓ Sve zatvoreno.${N}"; break; }
-      echo "  Još radi: $RUN"
+      [ -z "$RUN" ] && { echo "  ${G}✓ All closed.${N}"; break; }
+      echo "  Still running: $RUN"
     done
   fi
 fi
 
-# ---------- izbor ----------
+# ---------- selection ----------
 
 SAFE_LIST=$(group_rows 1)
 if [ -n "$SAFE_LIST" ]; then
   choice=""
   if [ "$YES" -eq 1 ]; then
-    choice=d
+    choice=y
   else
     echo
-    printf '%s' "${B}Očistiti ✅ SIGURNO ($(human "$SAFE"))?${N}  [d = sve · p = biram pojedinačno · Enter = preskoči] "
+    printf '%s' "${B}Clean ✅ SAFE ($(human "$SAFE"))?${N}  [y = all · p = pick one by one · Enter = skip] "
     IFS= read -r choice || choice=""
   fi
   case "$choice" in
-    d|D|da|Da|DA|y|Y) for idx in $SAFE_LIST; do IT_SEL[$idx]=1; done ;;
+    y|Y|yes|Yes|YES) for idx in $SAFE_LIST; do IT_SEL[$idx]=1; done ;;
     p|P) for idx in $SAFE_LIST; do
-           ask "  $(human "${IT_KB[$idx]}")  ${IT_LBL[$idx]}? [d/N] " && IT_SEL[$idx]=1
+           ask "  $(human "${IT_KB[$idx]}")  ${IT_LBL[$idx]}? [y/N] " && IT_SEL[$idx]=1
          done ;;
   esac
 fi
 
-preview_list() {   # preview_list <fajl> <max> [ukloni_sufiks]
+preview_list() {   # preview_list <file> <max> [strip_suffix]
   local total p
   total=$(grep -c . "$1" 2>/dev/null || true)
   head -n "$2" "$1" | while IFS= read -r p; do
     printf '              %s· %s%s\n' "$D" "$(tilde "${p%"${3:-}"}")" "$N"
   done
-  [ "$total" -gt "$2" ] && printf '              %s… i još %s%s\n' "$D" "$((total - $2))" "$N"
+  [ "$total" -gt "$2" ] && printf '              %s… and %s more%s\n' "$D" "$((total - $2))" "$N"
   return 0
 }
 
@@ -558,16 +558,16 @@ pick_dotcache() {
   local idx=$1 i=0 a n kb p total
   awk -F'\t' '$1>10240' "$TMP/dotcache" > "$TMP/dc_list"
   : > "$TMP/dc_sel"
-  [ -s "$TMP/dc_list" ] || { echo "              (nema podfoldera većih od 10 MB)"; return 0; }
+  [ -s "$TMP/dc_list" ] || { echo "              (no subfolders larger than 10 MB)"; return 0; }
   while IFS="$TAB" read -r kb p; do
     i=$((i + 1)); printf '      %3d) %10s  %s\n' "$i" "$(human "$kb")" "$(tilde "$p")"
   done < "$TMP/dc_list"
   total=$i
-  printf '%s' "              Brojevi za brisanje (npr. 1 3), „sve” ili Enter za preskok: "
+  printf '%s' "              Numbers to delete (e.g. 1 3), 'all', or Enter to skip: "
   a=""; IFS= read -r a || a=""
   case "$a" in
     "") return 0 ;;
-    sve|Sve|SVE) cp "$TMP/dc_list" "$TMP/dc_sel" ;;
+    all|All|ALL) cp "$TMP/dc_list" "$TMP/dc_sel" ;;
     *) set -f
        for n in $(printf '%s' "$a" | tr ',' ' '); do
          case "$n" in ''|*[!0-9]*) continue ;; esac
@@ -591,7 +591,7 @@ if [ -n "$REVIEW_LIST" ]; then
     done
   elif [ -t 0 ]; then
     echo
-    echo "${B}${Y}🔍 Stavke za pregled – pitam za svaku:${N}"
+    echo "${B}${Y}🔍 Items to review – asking about each one:${N}"
     for idx in $REVIEW_LIST; do
       echo
       printf '  %s%10s  %s%s\n' "$B" "$(human "${IT_KB[$idx]}")" "${IT_LBL[$idx]}" "$N"
@@ -600,13 +600,13 @@ if [ -n "$REVIEW_LIST" ]; then
         dotcache)   pick_dotcache "$idx"; continue ;;
         nodemods)   preview_list "$TMP/nm" 8 "/node_modules" ;;
         installers) preview_list "$TMP/inst" 8
-                    ask "              Premjestiti u Kantu? [d/N] " && IT_SEL[$idx]=1
+                    ask "              Move to Trash? [y/N] " && IT_SEL[$idx]=1
                     continue ;;
       esac
-      ask "              Obrisati? [d/N] " && IT_SEL[$idx]=1
+      ask "              Delete? [y/N] " && IT_SEL[$idx]=1
     done
   else
-    echo "${D}Stavke iz PREGLEDAJ se preskaču – nema terminala za pitanja.${N}"
+    echo "${D}REVIEW items are skipped – there is no terminal to ask in.${N}"
   fi
 fi
 
@@ -617,15 +617,15 @@ while [ $i -lt $CNT ]; do
   fi
   i=$((i + 1))
 done
-[ "$ANY" -eq 1 ] || { echo; echo "Ništa nije izabrano – ništa nije obrisano."; emit RESULT 0 "$DISK_FREE" "$DISK_FREE" 0; exit 0; }
+[ "$ANY" -eq 1 ] || { echo; echo "Nothing selected – nothing was deleted."; emit RESULT 0 "$DISK_FREE" "$DISK_FREE" 0; exit 0; }
 
 if [ "$YES" -ne 1 ]; then
   echo
-  ask "${B}Spremno: briše se ~$(human "$TOTAL_SEL"). Krećem? [d/N]${N} " \
-    || { echo "Prekinuto – ništa nije obrisano."; exit 0; }
+  ask "${B}Ready to delete ~$(human "$TOTAL_SEL"). Proceed? [y/N]${N} " \
+    || { echo "Cancelled – nothing was deleted."; exit 0; }
 fi
 
-# ---------- izvršavanje ----------
+# ---------- execution ----------
 
 : > "$TMP/log"; : > "$TMP/details"
 
@@ -635,12 +635,12 @@ empty_caches() {
   skip=$(cache_skip_names)
   while IFS= read -r -d '' p; do
     name=${p##*/}
-    # iCloud / sistemski keš koji ne vrijedi dirati (resinhronizacija, preuzimanja u toku)
+    # iCloud / system caches not worth touching (resync, downloads in progress)
     cache_keep "$name" && continue
     if [ -n "$skip" ] && printf '%s\n' "$skip" | grep -Fxq -- "$name"; then n=$((n + 1)); continue; fi
     remove_path "$p"
   done < <(find "$dir" -mindepth 1 -maxdepth 1 -print0 2>/dev/null)
-  [ "$n" -gt 0 ] && R_MSG="preskočeno $n foldera upaljenih aplikacija"
+  [ "$n" -gt 0 ] && R_MSG="skipped $n folder(s) of running apps"
   return 0
 }
 
@@ -656,7 +656,7 @@ clean_electron() {
   done <<EOF
 $ELECTRON
 EOF
-  [ -n "$skipped" ] && R_MSG="upaljeno, preskočeno: $skipped"
+  [ -n "$skipped" ] && R_MSG="running, skipped: $skipped"
   return 0
 }
 
@@ -667,20 +667,20 @@ clean_nodemods() {
     [ -L "$p" ] && continue
     [ -f "${p%/node_modules}/package.json" ] || continue
     remove_path "$p"; n=$((n + 1))
-    printf 'obrisano: %s\n' "$p" >> "$TMP/details"
+    printf 'deleted: %s\n' "$p" >> "$TMP/details"
   done < "$TMP/nm"
-  R_MSG="$n projekata"
+  R_MSG="$n project(s)"
 }
 
 clean_installers() {
   local f n=0 bad=0
   while IFS= read -r f; do
     [ -f "$f" ] || continue
-    if to_trash "$f"; then n=$((n + 1)); printf 'u Kanti: %s\n' "$f" >> "$TMP/details"
+    if to_trash "$f"; then n=$((n + 1)); printf 'in Trash: %s\n' "$f" >> "$TMP/details"
     else bad=$((bad + 1)); fi
   done < "$TMP/inst"
-  R_MSG="$n premješteno u Kantu"
-  [ "$bad" -gt 0 ] && R_MSG="$R_MSG, $bad nije uspjelo (Full Disk Access?)"
+  R_MSG="$n moved to the Trash"
+  [ "$bad" -gt 0 ] && R_MSG="$R_MSG, $bad failed (Full Disk Access?)"
   return 0
 }
 
@@ -690,12 +690,12 @@ run_item() {
     trash)   empty_dir "$H/.Trash" ;;
     logs)    empty_dir "$H/Library/Logs" ;;
     caches)  empty_caches ;;
-    derived) if app_running Xcode; then R_MSG="Xcode je upaljen"; return 1; fi
+    derived) if app_running Xcode; then R_MSG="Xcode is running"; return 1; fi
              empty_dir "$H/Library/Developer/Xcode/DerivedData" ;;
     brew)    brew cleanup --prune=all >/dev/null 2>&1 ;;
     npm)     if has npm; then npm cache clean --force >/dev/null 2>&1; else remove_path "$H/.npm/_cacache"; fi ;;
     pnpm)    pnpm store prune >/dev/null 2>&1 ;;
-    gradle)  if pgrep -f GradleDaemon >/dev/null 2>&1; then R_MSG="Gradle daemon radi – ./gradlew --stop"; return 1; fi
+    gradle)  if pgrep -f GradleDaemon >/dev/null 2>&1; then R_MSG="Gradle daemon is running – ./gradlew --stop"; return 1; fi
              remove_path "$H/.gradle/caches" ;;
     cargo)   remove_path "$H/.cargo/registry/cache" ;;
     conda)   "$CONDA_BIN" clean --all -y >/dev/null 2>&1 ;;
@@ -703,12 +703,12 @@ run_item() {
     turbo)   while IFS= read -r p; do
                case "$p" in */.turbo/cache) remove_path "$p" ;; esac
              done < "$TMP/turbo" ;;
-    docker)  if [ "$DOCKER_OK" -ne 1 ] || ! docker info >/dev/null 2>&1; then R_MSG="Docker nije upaljen"; return 1; fi
+    docker)  if [ "$DOCKER_OK" -ne 1 ] || ! docker info >/dev/null 2>&1; then R_MSG="Docker is not running"; return 1; fi
              docker image prune -a -f >/dev/null 2>&1
              docker builder prune -a -f >/dev/null 2>&1 ;;
     nodemods) clean_nodemods ;;
     dotcache) while IFS="$TAB" read -r _ p; do
-               case "$p" in "$H/.cache/"*) remove_path "$p"; printf 'obrisano: %s\n' "$p" >> "$TMP/details" ;; esac
+               case "$p" in "$H/.cache/"*) remove_path "$p"; printf 'deleted: %s\n' "$p" >> "$TMP/details" ;; esac
              done < "$TMP/dc_sel" ;;
     devsupport) empty_dir "$H/Library/Developer/Xcode/iOS DeviceSupport"
                 empty_dir "$H/Library/Developer/Xcode/watchOS DeviceSupport" ;;
@@ -721,7 +721,7 @@ run_item() {
   return 0
 }
 
-# Kanta prva, instaleri zadnji (da završe u Kanti, a ne da se odmah obrišu)
+# Trash first, installers last (so they end up in the Trash instead of being deleted right away)
 EXEC_ORDER="trash logs caches derived brew npm pnpm gradle cargo conda electron turbo
             docker nodemods dotcache devsupport sims gomod iosupd installers"
 
@@ -749,7 +749,7 @@ for id in $EXEC_ORDER; do
     printf 'OK\t%s\t%s\t%s\n' "$(human "${IT_KB[$idx]}")" "$label" "$R_MSG" >> "$TMP/log"
   else
     [ -t 1 ] && printf '\r\033[K'
-    printf '  %s⤼%s %10s  %s  %s(preskočeno: %s)%s\n' "$Y" "$N" "" "$label" "$D" "$R_MSG" "$N"
+    printf '  %s⤼%s %10s  %s  %s(skipped: %s)%s\n' "$Y" "$N" "" "$label" "$D" "$R_MSG" "$N"
     printf 'SKIP\t-\t%s\t%s\n' "$label" "$R_MSG" >> "$TMP/log"
     emit SKIP "$label"
   fi
@@ -765,7 +765,7 @@ if mkdir -p "$H/Library/Logs/mac-cleaner" 2>/dev/null; then
   } > "$LOG" 2>/dev/null || LOG=""
 fi
 
-# ---------- rezultat ----------
+# ---------- result ----------
 
 sleep 2
 AFTER=$(free_kb)
@@ -774,14 +774,14 @@ emit RESULT "$DONE_KB" "$BEFORE" "$AFTER" "$MOVED"
 
 echo
 echo "${B}──────────────────────────────────────────────${N}"
-printf '  Očišćeno:        %s%s%s\n' "$G$B" "$(human "$DONE_KB")" "$N"
-printf '  Slobodno prije:  %s\n' "$(human "$BEFORE")"
-printf '  Slobodno sad:    %s%s%s\n' "$B" "$(human "$AFTER")" "$N"
+printf '  Cleaned:         %s%s%s\n' "$G$B" "$(human "$DONE_KB")" "$N"
+printf '  Free before:     %s\n' "$(human "$BEFORE")"
+printf '  Free now:        %s%s%s\n' "$B" "$(human "$AFTER")" "$N"
 echo "${B}──────────────────────────────────────────────${N}"
-[ "$MOVED" -eq 1 ] && echo "${Y}Instaleri su u Kanti – isprazni je kad provjeriš da ti ne trebaju.${N}"
-[ -n "$LOG" ] && echo "${D}Spisak urađenog: $(tilde "$LOG")${N}"
+[ "$MOVED" -eq 1 ] && echo "${Y}The installers are in the Trash – empty it once you are sure you do not need them.${N}"
+[ -n "$LOG" ] && echo "${D}Log of what was done: $(tilde "$LOG")${N}"
 if [ "$FREED" -lt $((DONE_KB / 2)) ]; then
-  echo "${D}Slobodan prostor se ponekad ne vidi odmah: Time Machine lokalni snapshotovi neko vrijeme"
-  echo "drže obrisano i macOS ih sam čisti. Ručno: tmutil thinlocalsnapshots / 999999999999 4${N}"
+  echo "${D}Freed space sometimes does not show up right away: Time Machine local snapshots hold on"
+  echo "to deleted files for a while and macOS clears them itself. Manually: tmutil thinlocalsnapshots / 999999999999 4${N}"
 fi
 echo
