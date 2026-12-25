@@ -7,6 +7,8 @@
 #    ./mac-cleaner.sh --clean         pregled, pa čišćenje uz potvrdu
 #    ./mac-cleaner.sh --clean --yes   sigurna grupa bez pitanja; stavke iz
 #                                     „pregledaj” se uvijek pitaju pojedinačno
+#    ./mac-cleaner.sh --all           briše SVE što skripta zna da očisti, bez
+#                                     pitanja (to koristi aplikacija)
 #    --days N                         node_modules samo iz projekata koje
 #                                     nisi dirao N+ dana (podrazumijevano 30)
 #
@@ -33,11 +35,13 @@ fail() { printf '%s\n' "$*" >&2; exit 1; }
 
 # ---------- opcije ----------
 
-MODE=dry; YES=0; NM_DAYS=30
+MODE=dry; YES=0; ALL=0; MACHINE=0; NM_DAYS=30
 while [ $# -gt 0 ]; do
   case "$1" in
     --clean)  MODE=clean ;;
     --yes|-y) YES=1 ;;
+    --all)    MODE=clean; YES=1; ALL=1 ;;
+    --machine) MACHINE=1 ;;
     --days)   NM_DAYS="${2:-}"; [ $# -gt 1 ] && shift ;;
     -h|--help)
       awk 'NR>2 && /^#/ { if ($0 ~ /=====/) exit; sub(/^# ?/, ""); print; next } NR>2 { exit }' "$0"
@@ -60,6 +64,15 @@ case "$H" in
 esac
 { [ -d "$H" ] && [ -O "$H" ]; } || fail "HOME ($H) ne postoji ili nije tvoj, prekidam."
 
+# pokrenuto iz aplikacije (Finder) PATH je skraćen – dodaj uobičajena mjesta za alate
+NVM_BIN=$(ls -d "$H"/.nvm/versions/node/*/bin 2>/dev/null | tail -1)
+for d in /opt/homebrew/bin /opt/homebrew/sbin /usr/local/bin "$H/.cargo/bin" "$H/go/bin" /usr/local/go/bin \
+         "$H/Library/pnpm" "$H/.volta/bin" "$NVM_BIN" /Applications/Docker.app/Contents/Resources/bin; do
+  [ -n "$d" ] && [ -d "$d" ] || continue
+  case ":$PATH:" in *":$d:"*) ;; *) PATH="$PATH:$d" ;; esac
+done
+export PATH
+
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/mac-cleaner.XXXXXX") || fail "Ne mogu da napravim privremeni folder."
 trap 'rm -rf "$TMP"' EXIT
 trap 'printf "\n%s\n" "Prekinuto." >&2; exit 130' INT TERM
@@ -77,7 +90,10 @@ free_kb() { df -k / | awk 'NR==2{print $4}'; }
 has() { command -v "$1" >/dev/null 2>&1; }
 tilde() { case "$1" in "$H"/*) printf '~/%s' "${1#"$H"/}" ;; *) printf '%s' "$1" ;; esac; }
 
-status()       { [ -t 2 ] && printf '\r\033[K%s→ mjerim: %s%s' "$D" "$1" "$N" >&2; return 0; }
+# linije za aplikaciju (samo sa --machine)
+emit() { [ "$MACHINE" -eq 1 ] && printf '@%s\n' "$*"; return 0; }
+
+status()       { emit STATUS "$1"; [ -t 2 ] && printf '\r\033[K%s→ mjerim: %s%s' "$D" "$1" "$N" >&2; return 0; }
 clear_status() { [ -t 2 ] && printf '\r\033[K' >&2; return 0; }
 
 # zbir veličina (KB) za sve postojeće putanje
@@ -212,7 +228,10 @@ NO_FDA=0
 for p in "$H/.Trash" "$H/Library/Messages" "$H/Library/Mail"; do
   if [ -d "$p" ] && ! ls "$p" >/dev/null 2>&1; then NO_FDA=1; fi
 done
-[ "$NO_FDA" -eq 1 ] && echo "${Y}⚠ Terminal nema Full Disk Access – Kanta, Mail i Messages neće biti izmjereni.${N}"
+if [ "$NO_FDA" -eq 1 ]; then
+  echo "${Y}⚠ Nema Full Disk Access – Kanta, Mail i Messages neće biti izmjereni.${N}"
+  emit WARN fda
+fi
 
 # ---------- 1) sigurno ----------
 
@@ -480,7 +499,7 @@ fi
 #  ČIŠĆENJE
 # =============================================================
 
-[ "$CNT" -gt 0 ] || { echo "Nema ničeg vrijednog čišćenja. 🎉"; exit 0; }
+[ "$CNT" -gt 0 ] || { echo "Nema ničeg vrijednog čišćenja. 🎉"; emit RESULT 0 "$DISK_FREE" "$DISK_FREE" 0; exit 0; }
 if [ ! -t 0 ] && [ "$YES" -ne 1 ]; then
   echo "Za čišćenje pokreni skriptu u Terminalu (ili dodaj --yes za samo sigurnu grupu)."
   exit 1
@@ -489,7 +508,7 @@ fi
 # ---------- upaljene aplikacije ----------
 
 RUN=$(running_apps)
-if [ -n "$RUN" ]; then
+if [ -n "$RUN" ] && [ "$ALL" -ne 1 ]; then
   echo
   echo "${Y}Upaljeno:${N} $RUN"
   echo "  Najbolje ih zatvori. Ako ostanu upaljene, njihov keš se preskače."
@@ -565,7 +584,12 @@ pick_dotcache() {
 
 REVIEW_LIST=$(group_rows 2)
 if [ -n "$REVIEW_LIST" ]; then
-  if [ -t 0 ]; then
+  if [ "$ALL" -eq 1 ]; then
+    for idx in $REVIEW_LIST; do
+      IT_SEL[idx]=1
+      [ "${IT_ID[$idx]}" = dotcache ] && cp "$TMP/dotcache" "$TMP/dc_sel"
+    done
+  elif [ -t 0 ]; then
     echo
     echo "${B}${Y}🔍 Stavke za pregled – pitam za svaku:${N}"
     for idx in $REVIEW_LIST; do
@@ -593,7 +617,7 @@ while [ $i -lt $CNT ]; do
   fi
   i=$((i + 1))
 done
-[ "$ANY" -eq 1 ] || { echo; echo "Ništa nije izabrano – ništa nije obrisano."; exit 0; }
+[ "$ANY" -eq 1 ] || { echo; echo "Ništa nije izabrano – ništa nije obrisano."; emit RESULT 0 "$DISK_FREE" "$DISK_FREE" 0; exit 0; }
 
 if [ "$YES" -ne 1 ]; then
   echo
@@ -701,6 +725,10 @@ run_item() {
 EXEC_ORDER="trash logs caches derived brew npm pnpm gradle cargo conda electron turbo
             docker nodemods dotcache devsupport sims gomod iosupd installers"
 
+n=0; i=0
+while [ $i -lt $CNT ]; do [ "${IT_SEL[$i]}" = 1 ] && n=$((n + 1)); i=$((i + 1)); done
+emit PLAN "$TOTAL_SEL" "$n"
+
 BEFORE=$(free_kb)
 DONE_KB=0; MOVED=0
 echo
@@ -709,15 +737,21 @@ for id in $EXEC_ORDER; do
   [ "${IT_SEL[$idx]}" = 1 ] || continue
   label=${IT_LBL[$idx]}
   [ -t 1 ] && printf '  %s…  %s%s' "$D" "$label" "$N"
+  emit RUN "$label"
   if run_item "$id"; then
     [ -t 1 ] && printf '\r\033[K'
-    if [ "$id" = installers ]; then MOVED=1; else DONE_KB=$((DONE_KB + IT_KB[idx])); fi
+    if [ "$id" = installers ]; then
+      MOVED=1; emit MOVED "${IT_KB[$idx]}"; emit OK 0 "$label"
+    else
+      DONE_KB=$((DONE_KB + IT_KB[idx])); emit OK "${IT_KB[$idx]}" "$label"
+    fi
     printf '  %s✓%s %10s  %s%s\n' "$G" "$N" "$(human "${IT_KB[$idx]}")" "$label" "${R_MSG:+  $D($R_MSG)$N}"
     printf 'OK\t%s\t%s\t%s\n' "$(human "${IT_KB[$idx]}")" "$label" "$R_MSG" >> "$TMP/log"
   else
     [ -t 1 ] && printf '\r\033[K'
     printf '  %s⤼%s %10s  %s  %s(preskočeno: %s)%s\n' "$Y" "$N" "" "$label" "$D" "$R_MSG" "$N"
     printf 'SKIP\t-\t%s\t%s\n' "$label" "$R_MSG" >> "$TMP/log"
+    emit SKIP "$label"
   fi
 done
 
@@ -736,6 +770,7 @@ fi
 sleep 2
 AFTER=$(free_kb)
 FREED=$((AFTER - BEFORE)); [ "$FREED" -lt 0 ] && FREED=0
+emit RESULT "$DONE_KB" "$BEFORE" "$AFTER" "$MOVED"
 
 echo
 echo "${B}──────────────────────────────────────────────${N}"
