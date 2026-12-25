@@ -1,32 +1,86 @@
-Mac Cleaner
-===========
+<p align="center">
+  <img src="icon/AppIcon.iconset/icon_128x128@2x.png" width="112" alt="Mac Cleaner icon">
+</p>
 
-Build the app (once):
-  1. Open Terminal in this folder
-  2. bash build.sh
-     (if it says there is no swiftc:  xcode-select --install, then try again)
-  3. Drag "build/Mac Cleaner.app" to Applications
+<h1 align="center">Mac Cleaner</h1>
 
-Usage: open the app → "Scan" → uncheck what you want to keep → "Clean".
-Nothing is deleted before you press "Clean".
+<p align="center">
+  Frees up disk space on a Mac. It scans first, shows a checklist, and deletes only what you check.
+</p>
 
-  Safe to clean   caches, logs, Trash and other leftovers; all checked at the start
-  Optional        old node_modules, Docker images, ~/.cache, installers and similar;
-                  all unchecked at the start, and the app asks once more before deleting.
-                  "Choose" opens the list, so you can pick single projects or folders.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="screenshots/2-review-dark.png">
+    <img src="screenshots/2-review.png" width="420" alt="Checklist after a scan">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="screenshots/3-optional-dark.png">
+    <img src="screenshots/3-optional.png" width="420" alt="Optional items, with single projects to choose from">
+  </picture>
+</p>
 
-It never touches: documents, photos, iPhone backups, Messages, Mail, Xcode Archives,
-Docker containers/volumes, node_modules of projects changed in the last 30 days,
-caches of apps that are running. Installers in Downloads go to the Trash.
+## Install
 
-Tip: System Settings → Privacy & Security → Full Disk Access → add "Mac Cleaner",
-so it does not ask for Documents/Downloads and can see and empty the Trash.
-Building the app again resets this permission.
+You need macOS 13 or later and the Xcode Command Line Tools (`xcode-select --install`). Full Xcode is not required.
 
-The script also works on its own from Terminal:
-  ./mac-cleaner.sh           preview, deletes nothing
-  ./mac-cleaner.sh --clean   clean, asking first
-  ./mac-cleaner.sh --all     everything, without asking
+```bash
+git clone https://github.com/vascabarkapa/mac-cleaner.git
+cd mac-cleaner
+bash build.sh
+```
 
-Code: mac-cleaner.sh does the scanning and deleting. src/ is the app; it runs
-mac-cleaner.sh --app, shows the items and sends back what is checked.
+Then drag `build/Mac Cleaner.app` to Applications.
+
+**Full Disk Access (recommended).** Without it, macOS hides the Trash from the app. Turn it on in System Settings → Privacy & Security → Full Disk Access. Building the app again resets this permission.
+
+## Use
+
+1. **Scan** looks for things to clean. It does not delete anything.
+2. Uncheck what you want to keep. **Choose** opens an item, so you can pick single projects, folders or installers.
+3. **Clean** deletes what is checked. If you checked anything optional, the app asks once more.
+
+## What it cleans
+
+| Safe to clean (checked at the start) | Optional (unchecked at the start) |
+| --- | --- |
+| App caches and logs | `node_modules` of projects untouched for 30+ days |
+| Trash | Unused Docker images and build cache |
+| Slack, Discord, VS Code and Cursor caches | Folders in `~/.cache`, such as downloaded models |
+| Homebrew, npm, pnpm, Gradle, Cargo and Conda caches | Installers in Downloads (`.dmg`, `.pkg`) |
+| Turborepo cache | Go modules |
+| Xcode DerivedData | Xcode DeviceSupport, unavailable simulators, old iOS updates |
+
+Emptying the Trash is permanent, so uncheck it if you still need something in there. Installers are moved to the Trash, where you can restore them.
+
+## What it never touches
+
+- Documents, photos, music and source code
+- Mail, Messages and iPhone backups
+- Docker containers and volumes, Xcode Archives
+- `node_modules` of projects changed in the last 30 days
+- Caches of apps that are open
+
+It works only inside your home folder and refuses to run as root.
+
+## Terminal
+
+The script also works without the app:
+
+| Command | What it does |
+| --- | --- |
+| `./mac-cleaner.sh` | Shows what could be cleaned; deletes nothing |
+| `./mac-cleaner.sh --clean` | Cleans, asking first |
+| `./mac-cleaner.sh --clean --yes` | Cleans the safe group without asking, then asks about each optional item |
+| `./mac-cleaner.sh --all` | Cleans **everything it finds**, optional items included, without asking |
+| `--days N` | Counts a project as old after N days instead of 30 |
+
+Every cleaning writes a log to `~/Library/Logs/mac-cleaner/`.
+
+## Project layout
+
+| Path | Contents |
+| --- | --- |
+| `mac-cleaner.sh` | All scanning and deleting |
+| `src/` | The SwiftUI app; it runs the script and shows the checklist |
+| `icon/` | App icon in all sizes |
+| `build.sh` | Builds and signs `build/Mac Cleaner.app` |

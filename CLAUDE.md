@@ -1,0 +1,82 @@
+# Mac Cleaner
+
+macOS disk cleaner: a bash script that does the work and a small SwiftUI app on top of it.
+
+## Rules
+
+- This tool deletes user files. Never run `--clean`, `--all`, or the app's Clean button on a real home folder to test something. See "Testing".
+- Git commits and pull requests carry no Claude attribution: no `Co-Authored-By: Claude` and no "Generated with Claude Code".
+- Everything in the repo is in English: UI text, comments, docs and commit messages.
+
+## Commands
+
+```bash
+bash build.sh                      # builds build/Mac Cleaner.app and shows it in Finder
+bash -n mac-cleaner.sh             # syntax check
+swiftc -typecheck -parse-as-library -target arm64-apple-macos13.0 src/*.swift
+./mac-cleaner.sh                   # dry run, deletes nothing
+./mac-cleaner.sh --app </dev/null  # what the app sees; without "go" it deletes nothing
+```
+
+`build/` and `*.zip` are ignored by git.
+
+## Structure
+
+- `mac-cleaner.sh`: all scanning and deleting. Safety checks belong here, not in the app.
+- `src/Cleaner.swift`: runs the script, parses its output, holds all state.
+- `src/Views.swift`: the window. `src/App.swift`: entry point and quit handling.
+
+### Script
+
+- Each item has an id and a group: 1 = safe (checked at the start), 2 = optional (unchecked).
+- `cur_kb <id>` measures an item. It runs once in the scan and again after cleaning, so the freed size is real.
+- `start <id>` measures in the background, `take <id> …` waits for the result and lists the item.
+- `run_item <id>` cleans. `EXEC_ORDER` sets the order: Trash first, installers last.
+- To add an item, touch `cur_kb`, the `start` and `take` calls, `run_item`, `EXEC_ORDER`, and the icon in `ItemRow.symbol` in `src/Views.swift`.
+- A tool cache inside `~/Library/Caches` needs its own entry in `TOOLS` and `tool_path`. Otherwise "App caches" deletes it even when its own item is unchecked.
+- Delete only through `remove_path` and `empty_dir`, which refuse paths outside the home folder, or through the tool's own cleanup command.
+
+### Protocol between script and app (`--app`)
+
+The script prints tab-separated lines; the app ignores everything that does not start with `@`.
+
+| Line | Fields |
+| --- | --- |
+| `@STATUS` | text |
+| `@ITEM` | id, group, KB, title, note |
+| `@SUB` | id, KB, path (for `nodemods`, `dotcache`, `installers`) |
+| `@WARN` | `fda` when Full Disk Access is missing |
+| `@BUSY` | KB, names of open apps |
+| `@INFO` | text |
+| `@READY` | scan finished, waiting for the selection |
+| `@PLAN` | KB, number of items (not used by the app) |
+| `@RUN` | id |
+| `@OK` | id, freed KB, message |
+| `@SKIP` | id, reason |
+| `@RESULT` | cleaned KB, free KB before, free KB after, 1 if installers were moved |
+
+The app answers on stdin with `item <id>`, `sub <id><TAB><path>` and finally `go`. If stdin closes before `go`, the script exits without deleting. Paths that the scan did not offer are ignored. Change both sides together.
+
+## Constraints
+
+- The script must run on `/bin/bash` 3.2: no associative arrays, `mapfile` or `${x,,}`. Use BSD versions of `sed`, `find`, `xargs` and `stat`.
+- The app must build with the Command Line Tools alone, for macOS 13. Do not use `@State` or `@Observable`: on newer SDKs they are macros that the Command Line Tools do not include. Keep view state in `Cleaner`.
+
+## Testing
+
+Use a throwaway home folder with fake files:
+
+```bash
+env -i HOME=/path/to/fake-home PATH=/usr/bin:/bin:/usr/sbin:/sbin ./copy-of-mac-cleaner.sh --app
+```
+
+Changing `HOME` is not enough, because some commands act on the whole system:
+
+- The script adds Homebrew and other tool folders to `PATH`. In the copy, point `/opt/homebrew`, `/usr/local` and `/Applications/Docker.app` to a folder that does not exist, and put stub `brew`, `npm` and `docker` commands in `PATH`.
+- `/usr/bin/trash` uses the real Trash. Disable the `has trash` branch in the copy.
+
+Check at least that closing stdin before `go` deletes nothing, that unchecked items stay, and that an unlisted `sub` path is refused.
+
+## Design
+
+Native controls, one blue accent (`Color.brand`), flat colors, light and dark mode. The icon uses the same blue. When the UI changes, update `screenshots/`, with demo data only.
